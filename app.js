@@ -318,9 +318,9 @@
       applyPeriodValueToInputs(urlPeriod);
     }
     if (urlTrustor) {
-      $('trustorOrgIdInput').value = urlTrustor;
-      syncTrustorDropdownSelection(urlTrustor);
-      await fetchTrusteeBillingOverview();
+      ensureTrustorOptionExists(urlTrustor, urlTrustor);
+      $('trustorSelect').value = urlTrustor;
+      await fetchTrusteeBillingOverview(urlTrustor);
     }
   }
 
@@ -407,7 +407,7 @@
   }
 
   // =========================================================================
-  // STEP 1: CARICAMENTO TRUSTOR & SELEZIONE PERIODO
+  // STEP 1: CARICAMENTO CLIENTI & SELEZIONE PERIODO
   // =========================================================================
   async function loadTrustors() {
     const pill = $('trustorsPill');
@@ -415,8 +415,8 @@
     const reloadBtn = $('reloadTrustorsBtn');
 
     pill.classList.remove('hidden');
-    pill.textContent = 'Trustor: caricamento...';
-    select.innerHTML = '<option value="">Caricamento trustor in corso...</option>';
+    pill.textContent = 'Clienti: caricamento...';
+    select.innerHTML = '<option value="">Caricamento clienti in corso...</option>';
     reloadBtn.disabled = true;
 
     try {
@@ -453,32 +453,43 @@
       state.trustors = Array.from(byId.values()).sort((a, b) => a.name.localeCompare(b.name, 'it'));
 
       populateTrustorsSelect();
-      pill.textContent = `Trustor: ${state.trustors.length} org`;
+      pill.textContent = `Clienti: ${state.trustors.length}`;
 
       if (state.trustors.length === 0) {
-        $('trustorHelperText').innerHTML =
-          'Nessun trustor restituito da <code>/api/v2/orgauthorization/trustors</code>. Puoi comunque inserire manualmente un <code>trustorOrgId</code>.';
+        $('trustorHelperText').textContent = 'Nessun cliente disponibile per questo account.';
       }
     } catch (err) {
       state.trustors = [];
-      select.innerHTML = '<option value="">Lista non disponibile — inserisci GUID manuale</option>';
-      pill.textContent = 'Trustor: inserimento manuale';
+      select.innerHTML = '<option value="">Lista clienti non disponibile</option>';
+      pill.textContent = 'Clienti: non disponibile';
       const hint = err.status === 403
-        ? 'Permesso orgauthorization:trustor:view mancante per listare automaticamente i trustor; inserisci manualmente il GUID trustorOrgId.'
-        : `Impossibile caricare la lista trustor (${err.message}). Inserisci manualmente il GUID trustorOrgId.`;
+        ? 'Permessi insufficienti per visualizzare l\'elenco dei Clienti.'
+        : `Impossibile caricare la lista Clienti (${err.message}).`;
       showAlert(hint, 'warning');
     } finally {
       reloadBtn.disabled = false;
     }
   }
 
+  function ensureTrustorOptionExists(id, label) {
+    if (!id) return;
+    const select = $('trustorSelect');
+    const exists = Array.from(select.options).some((opt) => opt.value === id);
+    if (!exists) {
+      const opt = document.createElement('option');
+      opt.value = id;
+      opt.textContent = label || id;
+      select.appendChild(opt);
+    }
+  }
+
   function populateTrustorsSelect() {
     const select = $('trustorSelect');
-    const currentInput = $('trustorOrgIdInput').value.trim();
+    const currentSelected = select.value || state.selectedTrustorId || '';
     const filterTerm = ($('trustorFilterInput')?.value || '').trim().toLowerCase();
 
     if (state.trustors.length === 0) {
-      select.innerHTML = '<option value="">Nessun trustor trovato — usa GUID manuale</option>';
+      select.innerHTML = '<option value="">Nessun cliente trovato</option>';
       return;
     }
 
@@ -490,24 +501,23 @@
       : state.trustors;
 
     if (visibleList.length === 0) {
-      select.innerHTML = `<option value="">Nessun trustor corrisponde a "${escapeHtml(filterTerm)}"</option>`;
+      select.innerHTML = `<option value="">Nessun cliente corrisponde a "${escapeHtml(filterTerm)}"</option>`;
       return;
     }
 
-    select.innerHTML = `<option value="">— Seleziona Trustor (${visibleList.length}/${state.trustors.length}) —</option>`;
+    select.innerHTML = `<option value="">— Seleziona Cliente (${visibleList.length}/${state.trustors.length}) —</option>`;
     visibleList.forEach((t) => {
       const opt = document.createElement('option');
       opt.value = t.id;
       const disabledSuffix = t.enabled === false ? ' [disabilitato]' : '';
-      opt.textContent = `${t.name} (${t.id})${disabledSuffix}`;
+      opt.textContent = `${t.name}${disabledSuffix}`;
       select.appendChild(opt);
     });
 
-    if (currentInput) {
-      syncTrustorDropdownSelection(currentInput);
+    if (currentSelected) {
+      syncTrustorDropdownSelection(currentSelected);
     } else if (!filterTerm && state.trustors.length === 1) {
       select.value = state.trustors[0].id;
-      $('trustorOrgIdInput').value = state.trustors[0].id;
     }
   }
 
@@ -541,16 +551,18 @@
     list.forEach((entry) => {
       const chip = document.createElement('span');
       chip.className = 'recent-chip';
-      chip.title = `${entry.name} (${entry.id})`;
+      chip.title = entry.name || entry.id;
       chip.innerHTML = `
         <span>${escapeHtml(entry.name || entry.id)}</span>
         <button type="button" class="recent-chip-del" title="Rimuovi dai recenti" aria-label="Rimuovi">&times;</button>
       `;
       chip.addEventListener('click', (e) => {
         if (e.target.classList.contains('recent-chip-del')) return;
-        $('trustorOrgIdInput').value = entry.id;
-        syncTrustorDropdownSelection(entry.id);
-        fetchTrusteeBillingOverview();
+        if ($('trustorFilterInput')) $('trustorFilterInput').value = '';
+        populateTrustorsSelect();
+        ensureTrustorOptionExists(entry.id, entry.name);
+        $('trustorSelect').value = entry.id;
+        fetchTrusteeBillingOverview(entry.id);
       });
       chip.querySelector('.recent-chip-del').addEventListener('click', (e) => {
         e.stopPropagation();
@@ -600,18 +612,18 @@
     await fetchTrusteeBillingOverview();
   }
 
-  async function fetchTrusteeBillingOverview() {
+  async function fetchTrusteeBillingOverview(overrideClientId) {
     clearAlerts();
-    const trustorOrgId = $('trustorOrgIdInput').value.trim();
+    const trustorOrgId = String(overrideClientId || $('trustorSelect').value || '').trim();
     if (!trustorOrgId) {
-      showAlert('Seleziona un Trustor o inserisci un trustorOrgId (GUID) valido.', 'warning');
-      $('trustorOrgIdInput').focus();
+      showAlert('Seleziona un Cliente dall\'elenco.', 'warning');
+      $('trustorSelect').focus();
       return;
     }
 
     const periodIndex = getSelectedPeriodIndex();
     if (periodIndex !== '' && (!/^\d+$/.test(periodIndex) || Number(periodIndex) < 0)) {
-      showAlert('billingPeriodIndex deve essere un numero intero >= 0.', 'warning');
+      showAlert('Il periodo personalizzato deve essere un numero intero >= 0.', 'warning');
       return;
     }
 
@@ -660,11 +672,11 @@
       $('trendCard').classList.remove('hidden');
       updateStepper(state.selectedItemKeys.size > 0 ? 4 : 3);
     } catch (err) {
-      let msg = `Errore durante la chiamata ${path}: ${err.message}`;
+      let msg = `Errore durante il recupero dei dati: ${err.message}`;
       if (err.status === 403) {
-        msg = `Accesso negato (403). Verifica di avere il permesso billing:trusteeBillingOverview:view e che la relazione di trust consenta l'accesso billing per ${trustorOrgId}.`;
+        msg = `Accesso negato (403). Verifica i permessi di fatturazione per questo Cliente.`;
       } else if (err.status === 404) {
-        msg = `Risorsa non trovata (404) per trustorOrgId "${trustorOrgId}"${periodIndex !== '' ? ` e billingPeriodIndex=${periodIndex}` : ''}. Verifica che l'organizzazione sia un trustor valido e che il periodo richiesto esista.`;
+        msg = `Dati non trovati (404) per il Cliente e il periodo selezionati.`;
       }
       showAlert(msg, 'error');
     } finally {
@@ -693,7 +705,6 @@
       trustorFromList?.name ||
       state.selectedTrustorId;
     $('overviewOrgTitle').textContent = orgTitle;
-    $('overviewEndpointUrl').textContent = `GET ${state.endpointUsed}`;
 
     // Badge status
     const statusBadge = $('overviewStatusBadge');
@@ -717,7 +728,7 @@
     const endRaw = ov.billingPeriodEndDate || ov.endDate;
     const periodText = (startRaw || endRaw)
       ? `Periodo: ${formatDateOnly(startRaw)} → ${formatDateOnly(endRaw)}`
-      : `billingPeriodIndex: ${state.billingPeriodIndex === '' ? 'default' : state.billingPeriodIndex}`;
+      : 'Periodo selezionato';
     $('overviewPeriodRange').textContent = periodText;
 
     // Aggiorna stato pulsante periodo successivo (index 0 è il più recente)
@@ -726,11 +737,11 @@
 
     // Metadati dinamici (mostra i campi valorizzati nella risposta)
     const knownMetaDefs = [
-      { label: 'Overview ID', value: ov.id, mono: true },
-      { label: 'Trustor Org ID', value: ov.organization?.id || state.selectedTrustorId, mono: true },
+      { label: 'ID Riepilogo', value: ov.id, mono: true },
+      { label: 'ID Cliente', value: ov.organization?.id || state.selectedTrustorId, mono: true },
       { label: 'Nome / Account', value: ov.name },
-      { label: 'Subscription Type', value: ov.subscriptionType },
-      { label: 'Valuta (Currency)', value: ov.currency },
+      { label: 'Tipo Sottoscrizione', value: ov.subscriptionType },
+      { label: 'Valuta', value: ov.currency },
       { label: 'Minimo Mensile', value: ov.minimumMonthlyAmount !== undefined ? formatCurrency(ov.minimumMonthlyAmount, ov.currency) : undefined },
       { label: 'Inizio Periodo', value: startRaw ? formatDateTime(startRaw) : undefined },
       { label: 'Fine Periodo', value: endRaw ? formatDateTime(endRaw) : undefined },
@@ -1091,7 +1102,7 @@
       wrap.classList.add('hidden');
       empty.classList.remove('hidden');
       empty.textContent = state.usages.length === 0
-        ? 'Nessuna voce di consumo (usages) restituita dall\'API per questo periodo.'
+        ? 'Nessuna voce di consumo trovata per questo periodo.'
         : 'Nessuna voce di consumo trovata con i filtri selezionati.';
       return;
     }
@@ -1120,7 +1131,7 @@
       if (isIncompatible) tr.classList.add('row-incompatible');
 
       const overageHtml = overageQty > 0
-        ? `<span class="overage-badge" title="${isComputedOverage ? 'Calcolato (usage - prepay)' : 'Valore overageQuantity API'}">${escapeHtml(formatNumber(overageQty))}${isComputedOverage ? '*' : ''}</span>`
+        ? `<span class="overage-badge" title="${isComputedOverage ? 'Calcolato (usage - prepay)' : 'Valore da contratto'}">${escapeHtml(formatNumber(overageQty))}${isComputedOverage ? '*' : ''}</span>`
         : `<span class="qty-muted">${escapeHtml(formatNumber(item.overageQuantity ?? 0))}</span>`;
 
       let overageCostHtml = '<span class="qty-muted">—</span>';
@@ -1433,7 +1444,7 @@
   async function loadAndRenderTrend() {
     clearAlerts();
     if (!state.selectedTrustorId) {
-      showAlert('Seleziona prima un Trustor nello Step 1.', 'warning');
+      showAlert('Seleziona prima un Cliente nello Step 1.', 'warning');
       return;
     }
     if (state.selectedItemKeys.size === 0) {
@@ -1442,7 +1453,7 @@
     }
     const indices = getSelectedTrendPeriodIndices();
     if (indices.length === 0) {
-      showAlert('Seleziona almeno un periodo (billingPeriodIndex) da confrontare.', 'warning');
+      showAlert('Seleziona almeno un periodo da confrontare.', 'warning');
       return;
     }
 
@@ -1464,7 +1475,7 @@
         continue;
       }
 
-      statusEl.textContent = `Caricamento periodo billingPeriodIndex=${idx} (${i + 1}/${indices.length})...`;
+      statusEl.textContent = `Caricamento periodo ${i + 1}/${indices.length}...`;
       const path = `/api/v2/billing/trusteebillingoverview/${encodeURIComponent(state.selectedTrustorId)}?billingPeriodIndex=${idx}`;
       try {
         const data = await gcFetchJson(path);
@@ -2240,21 +2251,6 @@
     $('reloadTrustorsBtn').addEventListener('click', loadTrustors);
     $('trustorFilterInput').addEventListener('input', populateTrustorsSelect);
 
-    $('trustorSelect').addEventListener('change', () => {
-      const val = $('trustorSelect').value;
-      if (val) {
-        $('trustorOrgIdInput').value = val;
-      }
-    });
-
-    $('trustorOrgIdInput').addEventListener('input', () => {
-      syncTrustorDropdownSelection($('trustorOrgIdInput').value.trim());
-    });
-
-    $('copyTrustorIdBtn').addEventListener('click', () => {
-      copyToClipboard($('trustorOrgIdInput').value.trim(), 'trustorOrgId');
-    });
-
     $('billingPeriodSelect').addEventListener('change', () => {
       const isCustom = $('billingPeriodSelect').value === 'CUSTOM';
       $('customPeriodInput').classList.toggle('hidden', !isCustom);
@@ -2270,7 +2266,8 @@
     });
     $('viewRawJsonBtn').addEventListener('click', () => {
       if (state.overview) {
-        openJsonModal(`TrusteeBillingOverview · ${state.selectedTrustorId}`, state.overview);
+        const label = state.overview.organization?.name || state.overview.name || state.selectedTrustorId;
+        openJsonModal(`Riepilogo Fatturazione · ${label}`, state.overview);
       }
     });
 

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; script-src 'self' 'unsafe-inline' https://*.mypurecloud.ie https://*.mypurecloud.de https://*.mypurecloud.com https://*.pure.cloud; connect-src 'self' https://*.mypurecloud.ie https://*.mypurecloud.de https://*.mypurecloud.com https://*.pure.cloud; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' https://*.mypurecloud.ie https://*.mypurecloud.de https://*.mypurecloud.com https://*.pure.cloud;" />
-  <title>Genesys Cloud Trustee Billing Explorer</title>
+  <title>Genesys Cloud Clients Billing Explorer</title>
   <script>
     (function () {
       try {
@@ -16,9 +16,9 @@
       } catch (e) {}
     })();
   </script>
-  <link type="text/css" rel="stylesheet" href="./shared/gc-theme.css?v=20261218-7" />
-  <link type="text/css" rel="stylesheet" href="./style.css?v=20261218-7" />
-  <script src="./shared/gc-auth.js?v=20261218-7"></script>
+  <link type="text/css" rel="stylesheet" href="./shared/gc-theme.css?v=20261218-8" />
+  <link type="text/css" rel="stylesheet" href="./style.css?v=20261218-8" />
+  <script src="./shared/gc-auth.js?v=20261218-8"></script>
   <script src="./vendor/echarts.min.js?v=5.6.0"></script>
 </head>
 <body>
@@ -34,8 +34,8 @@
             <line x1="14" y1="15" x2="18" y2="15" />
           </svg>
           <div>
-            <h1>Genesys Cloud Trustee Billing Explorer</h1>
-            <p>Consultazione billing overview e dettaglio consumi Trustor via <code>/api/v2/billing/trusteebillingoverview/{trustorOrgId}</code></p>
+            <h1>Genesys Cloud Clients Billing Explorer</h1>
+            <p>Consultazione riepilogo fatturazione e dettaglio consumi dei Clienti</p>
           </div>
         </div>
       </div>
@@ -60,7 +60,7 @@
       <div class="status-pills">
         <span class="gc-pill gc-pill-warning" id="authBadge">Non autenticato</span>
         <span class="pill-info" id="regionPill">Region: mypurecloud.ie</span>
-        <span class="pill-info hidden" id="trustorsPill">Trustor: —</span>
+        <span class="pill-info hidden" id="trustorsPill">Clienti: —</span>
       </div>
       <div class="agent-pills">
         <span class="pill-info" id="userPill">Utente: —</span>
@@ -130,7 +130,7 @@
         </div>
         <h2>Autenticazione Genesys Cloud richiesta</h2>
         <p class="auth-subtitle">
-          Accedi con un account Trustee Genesys Cloud (OAuth 2.0 PKCE) per selezionare una organizzazione Trustor e consultare il riepilogo billing e i consumi.
+          Accedi con il tuo account Clients Genesys Cloud per selezionare un Cliente e consultare il riepilogo fatturazione e i consumi.
         </p>
 
         <div class="auth-summary-box">
@@ -148,8 +148,7 @@
           </button>
         </div>
         <p class="auth-hint">
-          Passa il Client ID via querystring: <code>?clientId=&lt;OAUTH_CLIENT_ID&gt;&amp;region=mypurecloud.ie</code> (nessun segreto salvato nel codice).<br />
-          Permessi consigliati: <code>billing:trusteeBillingOverview:view</code> e <code>orgauthorization:trustor:view</code>.
+          Passa il Client ID via querystring: <code>?clientId=&lt;OAUTH_CLIENT_ID&gt;&amp;region=mypurecloud.ie</code> (nessun segreto salvato nel codice).
         </p>
       </div>
     </section>
@@ -157,12 +156,12 @@
     <!-- Workspace autenticato -->
     <div id="workspace" class="hidden">
       <!-- Stepper visuale -->
-      <nav class="stepper" aria-label="Flusso consultazione Trustee Billing">
+      <nav class="stepper" aria-label="Flusso consultazione Clients Billing">
         <div class="step-item active" id="stepper1">
           <span class="step-num">1</span>
           <div class="step-text">
-            <strong>Seleziona Trustor</strong>
-            <span>Org gestita e periodo</span>
+            <strong>Seleziona Cliente</strong>
+            <span>Cliente e periodo</span>
           </div>
         </div>
         <div class="step-connector"></div>
@@ -178,7 +177,7 @@
           <span class="step-num">3</span>
           <div class="step-text">
             <strong>Dettaglio Consumi</strong>
-            <span>Usages, filtri ed export</span>
+            <span>Consumi, filtri ed export</span>
           </div>
         </div>
         <div class="step-connector"></div>
@@ -191,51 +190,37 @@
         </div>
       </nav>
 
-      <!-- STEP 1: Selezione Trustor & Periodo -->
+      <!-- STEP 1: Selezione Cliente & Periodo -->
       <section class="card" id="step1Card">
         <div class="card-header-row">
           <div class="card-title">
             <span class="step-badge">STEP 1</span>
-            Seleziona Organizzazione Trustor e Periodo
+            Seleziona Cliente e Periodo
           </div>
           <div class="step1-header-actions">
             <button type="button" id="reloadTrustorsBtn" class="gc-btn gc-btn-secondary btn-sm">
-              Ricarica lista Trustor
+              Ricarica lista Clienti
             </button>
           </div>
         </div>
 
         <form id="billingQueryForm" class="query-form-grid">
           <div class="form-group">
-            <label class="form-label" for="trustorSelect">Organizzazioni Trustor (da API)</label>
+            <label class="form-label required" for="trustorSelect">Cliente</label>
             <input
               type="text"
               id="trustorFilterInput"
               class="form-input trustor-filter-input"
-              placeholder="Filtra trustor per nome o ID..."
+              placeholder="Filtra cliente per nome..."
               autocomplete="off"
             />
             <select id="trustorSelect" class="form-select">
-              <option value="">Caricamento trustor...</option>
+              <option value="">Caricamento clienti...</option>
             </select>
           </div>
 
           <div class="form-group">
-            <label class="form-label required" for="trustorOrgIdInput">trustorOrgId (GUID)</label>
-            <div class="input-with-btn">
-              <input
-                type="text"
-                id="trustorOrgIdInput"
-                class="form-input mono"
-                placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-                autocomplete="off"
-              />
-              <button type="button" id="copyTrustorIdBtn" class="gc-btn gc-btn-secondary btn-sm" title="Copia trustorOrgId">Copia</button>
-            </div>
-          </div>
-
-          <div class="form-group">
-            <label class="form-label" for="billingPeriodSelect">Periodo (billingPeriodIndex)</label>
+            <label class="form-label" for="billingPeriodSelect">Periodo</label>
             <div class="period-select-wrap">
               <select id="billingPeriodSelect" class="form-select">
                 <option value="">Default (non specificato)</option>
@@ -266,7 +251,7 @@
 
         <div class="search-options-row">
           <span class="helper-text" id="trustorHelperText">
-            Seleziona un'organizzazione dall'elenco oppure incolla direttamente il GUID <code>trustorOrgId</code>. Endpoint chiamato: <code>GET /api/v2/billing/trusteebillingoverview/{trustorOrgId}</code>.
+            Seleziona un cliente dall'elenco e scegli il periodo da consultare.
           </span>
         </div>
 
@@ -285,13 +270,13 @@
             <span id="overviewStatusBadge" class="status-chip hidden">—</span>
           </div>
           <div class="step2-header-actions">
-            <button type="button" id="prevPeriodBtn" class="gc-btn gc-btn-secondary btn-sm" title="Periodo precedente (billingPeriodIndex + 1)">
+            <button type="button" id="prevPeriodBtn" class="gc-btn gc-btn-secondary btn-sm" title="Periodo precedente">
               &larr; Periodo Prec.
             </button>
-            <button type="button" id="nextPeriodBtn" class="gc-btn gc-btn-secondary btn-sm" title="Periodo successivo (billingPeriodIndex - 1)">
+            <button type="button" id="nextPeriodBtn" class="gc-btn gc-btn-secondary btn-sm" title="Periodo successivo">
               Periodo Succ. &rarr;
             </button>
-            <button type="button" id="copyShareLinkBtn" class="gc-btn gc-btn-secondary btn-sm" title="Copia URL diretto a questo Trustor e periodo">
+            <button type="button" id="copyShareLinkBtn" class="gc-btn gc-btn-secondary btn-sm" title="Copia link diretto a questo Cliente e periodo">
               Copia Link
             </button>
             <button type="button" id="viewRawJsonBtn" class="gc-btn gc-btn-secondary btn-sm">
@@ -302,9 +287,8 @@
 
         <div class="overview-banner">
           <div class="overview-title-block">
-            <div class="selected-label">Organizzazione / Billing Account</div>
+            <div class="selected-label">Cliente / Account</div>
             <h3 id="overviewOrgTitle">—</h3>
-            <div class="overview-endpoint mono" id="overviewEndpointUrl">—</div>
           </div>
           <div class="overview-period-pill" id="overviewPeriodRange">
             Periodo: —
@@ -318,7 +302,7 @@
         <div id="enabledProductsWrap" class="products-wrap hidden">
           <div class="products-header">
             <div class="products-label">
-              Prodotti Abilitati (<code>enabledProducts</code>)
+              Prodotti Abilitati
               <span class="products-count-badge" id="enabledProductsCount">0</span>
             </div>
             <button type="button" id="toggleProductsBtn" class="gc-btn gc-btn-secondary btn-xs" aria-expanded="false">
@@ -348,11 +332,11 @@
           </div>
         </div>
 
-        <!-- Riepilogo Overage € per Grouping -->
+        <!-- Riepilogo Overage € per Categoria -->
         <div id="groupingSummaryWrap" class="products-wrap hidden" style="margin-top: 16px; margin-bottom: 0;">
           <div class="products-header">
             <div class="products-label">
-              Riepilogo Costi Overage per <code>grouping</code>
+              Riepilogo Costi Overage
               <span class="products-count-badge" id="groupingSummaryCount">0</span>
             </div>
             <button type="button" id="toggleGroupingSummaryBtn" class="gc-btn gc-btn-secondary btn-xs" aria-expanded="false">
@@ -378,12 +362,12 @@
         </div>
       </section>
 
-      <!-- STEP 3: Tabella Dettaglio Usages & Export -->
+      <!-- STEP 3: Tabella Dettaglio Consumi & Export -->
       <section class="card hidden" id="step3Card">
         <div class="card-header-row">
           <div class="card-title">
             <span class="step-badge">STEP 3</span>
-            Dettaglio Consumi (<code>usages</code>)
+            Dettaglio Consumi
             <span class="card-subtitle" id="usagesCountLabel">0 voci</span>
           </div>
           <div class="step3-header-actions">
@@ -476,7 +460,7 @@
         <div class="card-header-row">
           <div class="card-title">
             <span class="step-badge">STEP 4</span>
-            Trend Consumi nel Tempo (<code>usageQuantity</code> &amp; <code>prepayQuantity</code>)
+            Trend Consumi nel Tempo
           </div>
           <div class="step3-header-actions">
             <button type="button" id="exportTrendCsvBtn" class="gc-btn gc-btn-secondary btn-sm" disabled>Esporta CSV Trend</button>
@@ -495,7 +479,7 @@
 
           <div class="trend-control-block">
             <div class="trend-block-header">
-              <span class="form-label" style="margin-bottom: 0;">Periodi da confrontare (<code>billingPeriodIndex</code>)</span>
+              <span class="form-label" style="margin-bottom: 0;">Periodi da confrontare</span>
               <div class="preset-btns">
                 <button type="button" class="gc-btn gc-btn-secondary btn-xs period-preset-btn" data-preset="3">Ultimi 3</button>
                 <button type="button" class="gc-btn gc-btn-secondary btn-xs period-preset-btn" data-preset="6">Ultimi 6</button>
@@ -508,7 +492,7 @@
                 type="text"
                 id="customTrendPeriodsInput"
                 class="form-input"
-                placeholder="Indici aggiuntivi opzionali (es. 12,13,14)"
+                placeholder="Periodi aggiuntivi opzionali (es. 12,13,14)"
               />
               <button type="button" id="loadTrendBtn" class="gc-btn gc-btn-primary">
                 Carica e Confronta Periodi
@@ -600,6 +584,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=20261218-7"></script>
+  <script src="./app.js?v=20261218-8"></script>
 </body>
 </html>
