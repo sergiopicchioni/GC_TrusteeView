@@ -865,11 +865,10 @@
     wrap.classList.remove('hidden');
     countBadge.textContent = String(rows.length);
 
-    const hasAnyOverageCost = rows.some((r) => r.cost > 0);
-    state.groupingExpanded = hasAnyOverageCost;
-    panel.classList.toggle('hidden', !state.groupingExpanded);
-    toggleBtn.textContent = state.groupingExpanded ? 'Nascondi riepilogo' : 'Mostra riepilogo';
-    toggleBtn.setAttribute('aria-expanded', String(state.groupingExpanded));
+    state.groupingExpanded = false;
+    panel.classList.add('hidden');
+    toggleBtn.textContent = 'Mostra riepilogo';
+    toggleBtn.setAttribute('aria-expanded', 'false');
 
     tbody.innerHTML = '';
     rows.forEach((r) => {
@@ -1111,17 +1110,6 @@
       if (isSelected) tr.classList.add('row-selected');
       if (isIncompatible) tr.classList.add('row-incompatible');
 
-      const priceParts = [];
-      if (item.prepayPrice !== undefined && item.prepayPrice !== null) {
-        priceParts.push(`Prepay: ${formatCurrency(item.prepayPrice, currency)}`);
-      }
-      if (item.overagePrice !== undefined && item.overagePrice !== null) {
-        priceParts.push(`Overage: ${formatCurrency(item.overagePrice, currency)}`);
-      }
-      if (item.bundleQuantity !== undefined && item.bundleQuantity !== null) {
-        priceParts.push(`Bundle: ${formatNumber(item.bundleQuantity)}`);
-      }
-
       const overageHtml = overageQty > 0
         ? `<span class="overage-badge" title="${isComputedOverage ? 'Calcolato (usage - prepay)' : 'Valore overageQuantity API'}">${escapeHtml(formatNumber(overageQty))}${isComputedOverage ? '*' : ''}</span>`
         : `<span class="qty-muted">${escapeHtml(formatNumber(item.overageQuantity ?? 0))}</span>`;
@@ -1171,14 +1159,12 @@
           ${item.usageNotes ? `<div class="item-note">${escapeHtml(item.usageNotes)}</div>` : ''}
         </td>
         <td class="mono">${escapeHtml(item.partNumber || '—')}</td>
-        <td>${item.grouping ? `<span class="group-chip">${escapeHtml(item.grouping)}</span>` : '—'}</td>
         <td>${item.unitOfMeasureType ? `<span class="unit-chip">${escapeHtml(item.unitOfMeasureType)}</span>` : '—'}</td>
         <td class="num-col">${escapeHtml(formatNumber(prepayQty))}</td>
         <td class="num-col"><strong>${escapeHtml(formatNumber(usageQty))}</strong></td>
         <td class="num-col">${overageHtml}</td>
         <td class="num-col">${overageCostHtml}</td>
         ${runRateCellHtml}
-        <td class="num-col"><span class="helper-text">${escapeHtml(priceParts.join(' · ') || '—')}</span></td>
         <td style="text-align: right;">
           <button type="button" class="gc-btn gc-btn-secondary btn-xs">JSON</button>
         </td>

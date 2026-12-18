@@ -16,9 +16,9 @@
       } catch (e) {}
     })();
   </script>
-  <link type="text/css" rel="stylesheet" href="./shared/gc-theme.css?v=20261218-5" />
-  <link type="text/css" rel="stylesheet" href="./style.css?v=20261218-5" />
-  <script src="./shared/gc-auth.js?v=20261218-5"></script>
+  <link type="text/css" rel="stylesheet" href="./shared/gc-theme.css?v=20261218-6" />
+  <link type="text/css" rel="stylesheet" href="./style.css?v=20261218-6" />
+  <script src="./shared/gc-auth.js?v=20261218-6"></script>
 </head>
 <body>
   <!-- Header / Topbar (coerente con Genesys Cloud Demo Suite) -->
@@ -408,7 +408,7 @@
           </div>
           <div class="filter-toggles">
             <label class="checkbox-inline">
-              <input type="checkbox" id="filterOnlyActiveCheck" />
+              <input type="checkbox" id="filterOnlyActiveCheck" checked />
               <span>Solo usage &gt; 0</span>
             </label>
             <label class="checkbox-inline">
@@ -452,14 +452,12 @@
                 </th>
                 <th class="sortable" data-sort="name">Prodotto / Nome</th>
                 <th class="sortable" data-sort="partNumber">Part Number</th>
-                <th class="sortable" data-sort="grouping">Grouping</th>
                 <th class="sortable" data-sort="unitOfMeasureType">Unità</th>
                 <th class="sortable num-col" data-sort="prepayQuantity">Prepay Qty</th>
                 <th class="sortable num-col" data-sort="usageQuantity">Usage Qty</th>
                 <th class="sortable num-col" data-sort="overageQuantity">Overage Qty</th>
                 <th class="sortable num-col" data-sort="overageCost">Overage &euro;</th>
                 <th class="num-col hidden" id="runRateColHeader">Stima Fine Mese</th>
-                <th class="num-col">Prezzi / Extra</th>
                 <th style="width: 82px; text-align: right;">Azioni</th>
               </tr>
             </thead>
@@ -598,6 +596,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=20261218-5"></script>
+  <script src="./app.js?v=20261218-6"></script>
 </body>
 </html>
