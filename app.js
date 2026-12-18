@@ -1248,30 +1248,8 @@
       parts.push(`<text x="${x}" y="${padT + plotH + 22}" text-anchor="middle" font-size="11" fill="#475569">${escapeHtml(p.label)}</text>`);
     });
 
-    // Linee e punti per ogni serie (prima Prepay tratteggiata se attiva, poi Usage continua in primo piano)
+    // Linee e punti per ogni serie (Usage continua + Prepay tratteggiata con marker quadrato)
     series.forEach((s, sIdx) => {
-      if (showPrepay) {
-        let pPath = '';
-        s.points.forEach((pt, pIdx) => {
-          if (!pt.found) return;
-          const x = xForIndex(pIdx).toFixed(1);
-          const y = yForVal(pt.prepayQty).toFixed(1);
-          const prevFound = pIdx > 0 && s.points[pIdx - 1].found;
-          pPath += `${prevFound ? 'L' : 'M'} ${x} ${y} `;
-        });
-        if (pPath.trim()) {
-          parts.push(`<path d="${pPath.trim()}" fill="none" stroke="${s.color}" stroke-width="1.8" stroke-dasharray="6 4" stroke-opacity="0.72" stroke-linejoin="round" stroke-linecap="round" />`);
-        }
-        s.points.forEach((pt, pIdx) => {
-          if (!pt.found) return;
-          const cx = xForIndex(pIdx).toFixed(1);
-          const cy = yForVal(pt.prepayQty).toFixed(1);
-          parts.push(
-            `<rect class="trend-pt" data-s="${sIdx}" data-p="${pIdx}" x="${Number(cx) - 3.5}" y="${Number(cy) - 3.5}" width="7" height="7" rx="1" fill="#ffffff" stroke="${s.color}" stroke-width="1.8" style="cursor:pointer;" />`
-          );
-        });
-      }
-
       let dPath = '';
       s.points.forEach((pt, pIdx) => {
         if (!pt.found) return;
@@ -1284,14 +1262,35 @@
         parts.push(`<path d="${dPath.trim()}" fill="none" stroke="${s.color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" />`);
       }
 
+      if (showPrepay) {
+        let pPath = '';
+        s.points.forEach((pt, pIdx) => {
+          if (!pt.found) return;
+          const x = xForIndex(pIdx).toFixed(1);
+          const y = yForVal(pt.prepayQty).toFixed(1);
+          const prevFound = pIdx > 0 && s.points[pIdx - 1].found;
+          pPath += `${prevFound ? 'L' : 'M'} ${x} ${y} `;
+        });
+        if (pPath.trim()) {
+          parts.push(`<path d="${pPath.trim()}" fill="none" stroke="${s.color}" stroke-width="2" stroke-dasharray="6 4" stroke-opacity="0.85" stroke-linejoin="round" stroke-linecap="round" />`);
+        }
+      }
+
       s.points.forEach((pt, pIdx) => {
         if (!pt.found) return;
         const cx = xForIndex(pIdx).toFixed(1);
         const cy = yForVal(pt.usageQty).toFixed(1);
         const ringColor = pt.overageQty > 0 ? '#dc2626' : '#ffffff';
         parts.push(
-          `<circle class="trend-pt" data-s="${sIdx}" data-p="${pIdx}" cx="${cx}" cy="${cy}" r="5" fill="${s.color}" stroke="${ringColor}" stroke-width="2" style="cursor:pointer;" />`
+          `<circle class="trend-pt" data-s="${sIdx}" data-p="${pIdx}" cx="${cx}" cy="${cy}" r="4.5" fill="${s.color}" stroke="${ringColor}" stroke-width="2" style="cursor:pointer;" />`
         );
+        if (showPrepay) {
+          const px = xForIndex(pIdx).toFixed(1);
+          const py = yForVal(pt.prepayQty).toFixed(1);
+          parts.push(
+            `<rect class="trend-pt" data-s="${sIdx}" data-p="${pIdx}" x="${Number(px) - 5.5}" y="${Number(py) - 5.5}" width="11" height="11" rx="2" fill="none" pointer-events="all" stroke="${s.color}" stroke-width="1.8" style="cursor:pointer;" />`
+          );
+        }
       });
     });
 
