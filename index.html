@@ -5,9 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; script-src 'self' 'unsafe-inline' https://*.mypurecloud.ie https://*.mypurecloud.de https://*.mypurecloud.com https://*.pure.cloud; connect-src 'self' https://*.mypurecloud.ie https://*.mypurecloud.de https://*.mypurecloud.com https://*.pure.cloud; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' https://*.mypurecloud.ie https://*.mypurecloud.de https://*.mypurecloud.com https://*.pure.cloud;" />
   <title>Genesys Cloud Trustee Billing Explorer</title>
-  <link type="text/css" rel="stylesheet" href="./shared/gc-theme.css?v=20261218-4" />
-  <link type="text/css" rel="stylesheet" href="./style.css?v=20261218-4" />
-  <script src="./shared/gc-auth.js?v=20261218-4"></script>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('gc_trusteebilling_theme_v1');
+        var theme = saved === 'dark' || saved === 'light'
+          ? saved
+          : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-theme', theme);
+      } catch (e) {}
+    })();
+  </script>
+  <link type="text/css" rel="stylesheet" href="./shared/gc-theme.css?v=20261218-5" />
+  <link type="text/css" rel="stylesheet" href="./style.css?v=20261218-5" />
+  <script src="./shared/gc-auth.js?v=20261218-5"></script>
 </head>
 <body>
   <!-- Header / Topbar (coerente con Genesys Cloud Demo Suite) -->
@@ -29,6 +40,9 @@
       </div>
 
       <div class="topbar-actions">
+        <button class="btn topbar-btn-secondary" id="themeToggleBtn" type="button" title="Attiva/disattiva tema scuro">
+          Tema scuro
+        </button>
         <button class="btn topbar-btn-secondary" id="toggleSettingsBtn" type="button" title="Configura Region, Client ID e Scope">
           Impostazioni
         </button>
@@ -584,6 +598,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=20261218-4"></script>
+  <script src="./app.js?v=20261218-5"></script>
 </body>
 </html>

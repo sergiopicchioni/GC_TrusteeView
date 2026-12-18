@@ -15,6 +15,7 @@
 
   const RECENT_TRUSTORS_KEY = 'gc_trusteebilling_recent_trustors_v1';
   const ITEM_PRESETS_KEY = 'gc_trusteebilling_item_presets_v1';
+  const THEME_STORAGE_KEY = 'gc_trusteebilling_theme_v1';
 
   const TREND_COLORS = [
     '#2563eb', '#dc2626', '#059669', '#d97706', '#7c3aed',
@@ -314,7 +315,45 @@
     }
   }
 
+  function isDarkTheme() {
+    return document.documentElement.getAttribute('data-theme') === 'dark';
+  }
+
+  function applyTheme(theme, persist = true) {
+    const resolved = theme === 'dark' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', resolved);
+    if (persist) {
+      try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, resolved);
+      } catch {}
+    }
+    const btn = $('themeToggleBtn');
+    if (btn) {
+      btn.textContent = resolved === 'dark' ? 'Tema chiaro' : 'Tema scuro';
+      btn.setAttribute('aria-pressed', String(resolved === 'dark'));
+    }
+    if (state.trendPeriodsLoaded.length > 0 && state.selectedItemKeys.size > 0) {
+      renderTrendVisuals();
+    }
+  }
+
+  function initTheme() {
+    let initial = document.documentElement.getAttribute('data-theme');
+    if (initial !== 'dark' && initial !== 'light') {
+      try {
+        const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+        initial = (saved === 'dark' || saved === 'light')
+          ? saved
+          : (window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ? 'dark' : 'light');
+      } catch {
+        initial = 'light';
+      }
+    }
+    applyTheme(initial, false);
+  }
+
   async function initApp() {
+    initTheme();
     renderTrendPeriodCheckboxes();
     setTrendPeriodPreset(6);
     bindEvents();
@@ -1709,6 +1748,14 @@
       return formatNumber(rounded);
     };
 
+    const dark = isDarkTheme();
+    const gridColor = dark ? '#1e293b' : '#e5e7eb';
+    const axisColor = dark ? '#475569' : '#cbd5e1';
+    const tickYColor = dark ? '#94a3b8' : '#6b7280';
+    const tickXColor = dark ? '#cbd5e1' : '#475569';
+    const tickMarkColor = dark ? '#64748b' : '#94a3b8';
+    const ringNormalColor = dark ? '#0f172a' : '#ffffff';
+
     const parts = [];
 
     // Griglia orizzontale & tick Y (5 livelli)
@@ -1716,28 +1763,28 @@
     for (let t = 0; t <= tickCount; t += 1) {
       const val = (yMax / tickCount) * t;
       const y = yForVal(val).toFixed(1);
-      parts.push(`<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e5e7eb" stroke-width="1" />`);
-      parts.push(`<text x="${padL - 10}" y="${Number(y) + 4}" text-anchor="end" font-size="11" fill="#6b7280">${escapeHtml(formatYTick(val))}</text>`);
+      parts.push(`<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="${gridColor}" stroke-width="1" />`);
+      parts.push(`<text x="${padL - 10}" y="${Number(y) + 4}" text-anchor="end" font-size="11" fill="${tickYColor}">${escapeHtml(formatYTick(val))}</text>`);
     }
 
     if (!isAbsolute && 100 <= yMax) {
       const y100 = yForVal(100).toFixed(1);
-      parts.push(`<line x1="${padL}" y1="${y100}" x2="${W - padR}" y2="${y100}" stroke="#94a3b8" stroke-width="1" stroke-dasharray="4 4" />`);
+      parts.push(`<line x1="${padL}" y1="${y100}" x2="${W - padR}" y2="${y100}" stroke="${tickMarkColor}" stroke-width="1" stroke-dasharray="4 4" />`);
     }
 
     // Assi principali
-    parts.push(`<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#cbd5e1" stroke-width="1.2" />`);
-    parts.push(`<line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#cbd5e1" stroke-width="1.2" />`);
+    parts.push(`<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="${axisColor}" stroke-width="1.2" />`);
+    parts.push(`<line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="${axisColor}" stroke-width="1.2" />`);
 
     // Etichette asse X
     periods.forEach((p, idx) => {
       const x = xForIndex(idx).toFixed(1);
-      parts.push(`<line x1="${x}" y1="${padT + plotH}" x2="${x}" y2="${padT + plotH + 5}" stroke="#94a3b8" stroke-width="1" />`);
-      parts.push(`<text x="${x}" y="${padT + plotH + 22}" text-anchor="middle" font-size="11" fill="#475569">${escapeHtml(p.label)}</text>`);
+      parts.push(`<line x1="${x}" y1="${padT + plotH}" x2="${x}" y2="${padT + plotH + 5}" stroke="${tickMarkColor}" stroke-width="1" />`);
+      parts.push(`<text x="${x}" y="${padT + plotH + 22}" text-anchor="middle" font-size="11" fill="${tickXColor}">${escapeHtml(p.label)}</text>`);
     });
 
     if (visibleSeries.length === 0) {
-      parts.push(`<text x="${padL + plotW / 2}" y="${padT + plotH / 2}" text-anchor="middle" font-size="13" fill="#6b7280">Tutte le serie sono nascoste: clicca un item in legenda per mostrarlo.</text>`);
+      parts.push(`<text x="${padL + plotW / 2}" y="${padT + plotH / 2}" text-anchor="middle" font-size="13" fill="${tickYColor}">Tutte le serie sono nascoste: clicca un item in legenda per mostrarlo.</text>`);
       svg.innerHTML = parts.join('');
       return;
     }
@@ -1785,7 +1832,7 @@
         const pt = s.points[pIdx];
         const cx = xForIndex(pIdx).toFixed(1);
         const cy = yForVal(val).toFixed(1);
-        const ringColor = pt.overageQty > 0 ? '#dc2626' : '#ffffff';
+        const ringColor = pt.overageQty > 0 ? '#dc2626' : ringNormalColor;
         parts.push(
           `<circle cx="${cx}" cy="${cy}" r="4.5" fill="${s.color}" stroke="${ringColor}" stroke-width="2" />`
         );
@@ -1896,19 +1943,20 @@
 
   function buildExportableSvgString() {
     const svg = $('trendChartSvg');
+    const bgHex = isDarkTheme() ? '#0f172a' : '#ffffff';
     const clone = svg.cloneNode(true);
     clone.querySelectorAll('#trendCrosshair, #trendPlotOverlay').forEach((el) => el.remove());
     clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
     clone.setAttribute('width', '920');
     clone.setAttribute('height', '350');
-    clone.setAttribute('style', 'font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #ffffff;');
+    clone.setAttribute('style', `font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: ${bgHex};`);
 
     const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
     bg.setAttribute('x', '0');
     bg.setAttribute('y', '0');
     bg.setAttribute('width', '920');
     bg.setAttribute('height', '350');
-    bg.setAttribute('fill', '#ffffff');
+    bg.setAttribute('fill', bgHex);
     clone.insertBefore(bg, clone.firstChild);
 
     return new XMLSerializer().serializeToString(clone);
@@ -1922,6 +1970,7 @@
 
   function exportTrendChartPng() {
     if (!state.trendPeriodsLoaded.length || !state.selectedItemKeys.size) return;
+    const bgHex = isDarkTheme() ? '#0f172a' : '#ffffff';
     const svgStr = buildExportableSvgString();
     const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -1932,7 +1981,7 @@
       canvas.width = 920 * scale;
       canvas.height = 350 * scale;
       const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = bgHex;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       URL.revokeObjectURL(url);
@@ -2160,6 +2209,9 @@
   // EVENT LISTENERS
   // =========================================================================
   function bindEvents() {
+    $('themeToggleBtn').addEventListener('click', () => {
+      applyTheme(isDarkTheme() ? 'light' : 'dark', true);
+    });
     $('toggleSettingsBtn').addEventListener('click', () => {
       syncSettingsUI();
       $('settingsDrawer').classList.toggle('hidden');
