@@ -166,6 +166,14 @@
             <span>Usages, filtri ed export</span>
           </div>
         </div>
+        <div class="step-connector"></div>
+        <div class="step-item" id="stepper4">
+          <span class="step-num">4</span>
+          <div class="step-text">
+            <strong>Trend nel Tempo</strong>
+            <span>Confronto multi-periodo</span>
+          </div>
+        </div>
       </nav>
 
       <!-- STEP 1: Selezione Trustor & Periodo -->
@@ -276,10 +284,18 @@
         <!-- Griglia metadati dinamica -->
         <div id="overviewMetaGrid" class="meta-kv-grid"></div>
 
-        <!-- Prodotti abilitati -->
+        <!-- Prodotti abilitati (collassabile, nascosto di default) -->
         <div id="enabledProductsWrap" class="products-wrap hidden">
-          <div class="products-label">Prodotti Abilitati (<code>enabledProducts</code>)</div>
-          <div id="enabledProductsList" class="products-chips"></div>
+          <div class="products-header">
+            <div class="products-label">
+              Prodotti Abilitati (<code>enabledProducts</code>)
+              <span class="products-count-badge" id="enabledProductsCount">0</span>
+            </div>
+            <button type="button" id="toggleProductsBtn" class="gc-btn gc-btn-secondary btn-xs" aria-expanded="false">
+              Mostra elenco
+            </button>
+          </div>
+          <div id="enabledProductsList" class="products-chips hidden"></div>
         </div>
 
         <!-- KPI Consumi -->
@@ -296,17 +312,9 @@
             <span class="kpi-label">Voci in Overage</span>
             <strong class="kpi-value" id="kpiOverageItems">0</strong>
           </div>
-          <div class="kpi-card">
-            <span class="kpi-label">Totale Usage</span>
-            <strong class="kpi-value" id="kpiSumUsage">0</strong>
-          </div>
-          <div class="kpi-card">
-            <span class="kpi-label">Totale Prepay</span>
-            <strong class="kpi-value" id="kpiSumPrepay">0</strong>
-          </div>
-          <div class="kpi-card">
-            <span class="kpi-label">Totale Overage</span>
-            <strong class="kpi-value" id="kpiSumOverage">0</strong>
+          <div class="kpi-card" id="kpiOverageCostCard">
+            <span class="kpi-label">Totale Overage Stimato</span>
+            <strong class="kpi-value" id="kpiTotalOverageCost">—</strong>
           </div>
         </div>
       </section>
@@ -352,11 +360,26 @@
           </div>
         </div>
 
+        <!-- Barra Selezione Multi-Item per Trend -->
+        <div id="usageSelectionBar" class="selection-bar">
+          <div class="selection-bar-info">
+            <strong id="selectedItemsCount">0 item selezionati</strong>
+            <span class="helper-text">Seleziona uno o più item dalla tabella per confrontarne la Usage Qty su più periodi</span>
+          </div>
+          <div class="selection-bar-actions">
+            <button type="button" id="clearSelectedItemsBtn" class="gc-btn gc-btn-secondary btn-xs" disabled>Deseleziona tutti</button>
+            <button type="button" id="goToTrendBtn" class="gc-btn gc-btn-primary btn-xs" disabled>Analizza Trend nel Tempo &darr;</button>
+          </div>
+        </div>
+
         <!-- Tabella Usages -->
         <div id="usageTableWrap" class="table-wrap">
           <table class="usage-table">
             <thead>
               <tr>
+                <th class="check-col">
+                  <input type="checkbox" id="selectAllVisibleCheck" title="Seleziona / deseleziona tutte le voci visibili" aria-label="Seleziona tutte le voci visibili" />
+                </th>
                 <th class="sortable" data-sort="name">Prodotto / Nome</th>
                 <th class="sortable" data-sort="partNumber">Part Number</th>
                 <th class="sortable" data-sort="grouping">Grouping</th>
@@ -364,6 +387,7 @@
                 <th class="sortable num-col" data-sort="prepayQuantity">Prepay Qty</th>
                 <th class="sortable num-col" data-sort="usageQuantity">Usage Qty</th>
                 <th class="sortable num-col" data-sort="overageQuantity">Overage Qty</th>
+                <th class="sortable num-col" data-sort="overageCost">Overage &euro;</th>
                 <th class="num-col">Prezzi / Extra</th>
                 <th style="width: 82px; text-align: right;">Azioni</th>
               </tr>
@@ -374,6 +398,84 @@
 
         <div id="usageEmptyState" class="empty-state hidden">
           Nessuna voce di consumo trovata con i filtri selezionati.
+        </div>
+      </section>
+
+      <!-- STEP 4: Trend Consumi nel Tempo (Multi-Item & Multi-Periodo) -->
+      <section class="card hidden" id="trendCard">
+        <div class="card-header-row">
+          <div class="card-title">
+            <span class="step-badge">STEP 4</span>
+            Trend Consumi nel Tempo (<code>usageQuantity</code>)
+          </div>
+          <div class="step3-header-actions">
+            <button type="button" id="exportTrendCsvBtn" class="gc-btn gc-btn-secondary btn-sm" disabled>Esporta CSV Trend</button>
+          </div>
+        </div>
+
+        <div class="trend-controls-grid">
+          <div class="trend-control-block">
+            <div class="trend-block-header">
+              <span class="form-label" style="margin-bottom: 0;">Item selezionati (<span id="trendSelectedCount">0</span>)</span>
+            </div>
+            <div id="trendSelectedItemsList" class="trend-item-chips">
+              <span class="helper-text">Seleziona uno o più item nella tabella dello Step 3.</span>
+            </div>
+          </div>
+
+          <div class="trend-control-block">
+            <div class="trend-block-header">
+              <span class="form-label" style="margin-bottom: 0;">Periodi da confrontare (<code>billingPeriodIndex</code>)</span>
+              <div class="preset-btns">
+                <button type="button" class="gc-btn gc-btn-secondary btn-xs period-preset-btn" data-preset="3">Ultimi 3</button>
+                <button type="button" class="gc-btn gc-btn-secondary btn-xs period-preset-btn" data-preset="6">Ultimi 6</button>
+                <button type="button" class="gc-btn gc-btn-secondary btn-xs period-preset-btn" data-preset="12">Ultimi 12</button>
+              </div>
+            </div>
+            <div id="trendPeriodsCheckboxes" class="period-checkboxes"></div>
+            <div class="trend-custom-period-row">
+              <input
+                type="text"
+                id="customTrendPeriodsInput"
+                class="form-input"
+                placeholder="Indici aggiuntivi opzionali (es. 12,13,14)"
+              />
+              <button type="button" id="loadTrendBtn" class="gc-btn gc-btn-primary">
+                Carica e Confronta Periodi
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div id="trendStatusText" class="helper-text trend-status hidden"></div>
+
+        <!-- Visualizzazione Grafica -->
+        <div id="trendChartSection" class="trend-chart-section hidden">
+          <div class="trend-sub-header">
+            <h4>Andamento Grafico Usage Qty</h4>
+            <div id="trendLegend" class="trend-legend"></div>
+          </div>
+          <div id="trendChartWrap" class="trend-chart-wrap">
+            <svg id="trendChartSvg" class="trend-chart-svg" viewBox="0 0 920 340" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Grafico andamento Usage Qty nel tempo"></svg>
+            <div id="trendTooltip" class="trend-tooltip hidden"></div>
+          </div>
+        </div>
+
+        <!-- Visualizzazione Tabellare -->
+        <div id="trendTableSection" class="trend-table-section hidden">
+          <div class="trend-sub-header">
+            <h4>Tabella Storica Usage Qty per Periodo</h4>
+          </div>
+          <div class="table-wrap">
+            <table class="usage-table trend-matrix-table">
+              <thead id="trendTableHead"></thead>
+              <tbody id="trendTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="trendEmptyState" class="empty-state">
+          Seleziona almeno un item nello Step 3, scegli i periodi desiderati e clicca <strong>Carica e Confronta Periodi</strong>.
         </div>
       </section>
     </div>

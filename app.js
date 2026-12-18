@@ -13,6 +13,11 @@
     defaultRegion: DEFAULT_REGION
   });
 
+  const TREND_COLORS = [
+    '#2563eb', '#dc2626', '#059669', '#d97706', '#7c3aed',
+    '#0891b2', '#db2777', '#4f46e5', '#65a30d', '#ea580c'
+  ];
+
   // =========================================================================
   // STATO APPLICAZIONE
   // =========================================================================
@@ -29,6 +34,12 @@
     filteredUsages: [],
     sortKey: 'usageQuantity',
     sortDir: 'desc',
+    productsExpanded: false,
+    selectedItemKeys: new Set(),
+    selectedItemsMeta: new Map(), // key -> { key, name, partNumber, unitOfMeasureType }
+    periodCache: new Map(),       // `${trustorOrgId}::${index}` -> { index, overview, startRaw, endRaw, label }
+    trendPeriodsLoaded: [],       // [{ index, overview, startRaw, endRaw, label }]
+    trendLoading: false,
     modalJsonPayload: null
   };
 
@@ -157,8 +168,9 @@
   }
 
   function updateStepper(activeStep) {
-    const steps = [$('stepper1'), $('stepper2'), $('stepper3')];
+    const steps = [$('stepper1'), $('stepper2'), $('stepper3'), $('stepper4')];
     steps.forEach((el, idx) => {
+      if (!el) return;
       const stepNum = idx + 1;
       el.classList.remove('active', 'done');
       if (stepNum < activeStep) el.classList.add('done');
@@ -215,11 +227,17 @@
     state.me = null;
     state.org = null;
     state.trustors = [];
+    state.selectedTrustorId = '';
     state.overview = null;
     state.usages = [];
     state.filteredUsages = [];
+    state.selectedItemKeys.clear();
+    state.selectedItemsMeta.clear();
+    state.periodCache.clear();
+    state.trendPeriodsLoaded = [];
     $('step2Card').classList.add('hidden');
     $('step3Card').classList.add('hidden');
+    $('trendCard').classList.add('hidden');
     updateStepper(1);
     updateAuthUI();
     showAlert('Sessione disconnessa.', 'info');
@@ -259,6 +277,8 @@
   }
 
   async function initApp() {
+    renderTrendPeriodCheckboxes();
+    setTrendPeriodPreset(6);
     bindEvents();
 
     const sp = new URLSearchParams(window.location.search);
@@ -445,8 +465,16 @@
       return;
     }
 
+    const previousTrustorId = state.selectedTrustorId;
     state.selectedTrustorId = trustorOrgId;
     state.billingPeriodIndex = periodIndex;
+
+    if (previousTrustorId && previousTrustorId !== trustorOrgId) {
+      state.selectedItemKeys.clear();
+      state.selectedItemsMeta.clear();
+      state.trendPeriodsLoaded = [];
+      renderTrendVisuals();
+    }
 
     const btn = $('fetchBillingBtn');
     const origHtml = btn.innerHTML;
@@ -462,13 +490,19 @@
       state.endpointUsed = path;
       state.usages = Array.isArray(data?.usages) ? data.usages : [];
 
+      if (periodIndex !== '') {
+        cachePeriodOverview(trustorOrgId, Number(periodIndex), state.overview);
+      }
+
       renderOverviewCard();
       populateUsageFilterOptions();
       applyUsageFiltersAndRender();
+      updateSelectedItemsUI();
 
       $('step2Card').classList.remove('hidden');
       $('step3Card').classList.remove('hidden');
-      updateStepper(3);
+      $('trendCard').classList.remove('hidden');
+      updateStepper(state.selectedItemKeys.size > 0 ? 4 : 3);
     } catch (err) {
       let msg = `Errore durante la chiamata ${path}: ${err.message}`;
       if (err.status === 403) {
@@ -585,12 +619,18 @@
         metaGrid.appendChild(div);
       });
 
-    // Enabled products
+    // Enabled products (nascosto di default, espandibile dall'utente)
     const products = Array.isArray(ov.enabledProducts) ? ov.enabledProducts : [];
     const productsWrap = $('enabledProductsWrap');
     const productsList = $('enabledProductsList');
+    const toggleBtn = $('toggleProductsBtn');
+    state.productsExpanded = false;
     if (products.length > 0) {
       productsWrap.classList.remove('hidden');
+      $('enabledProductsCount').textContent = String(products.length);
+      productsList.classList.add('hidden');
+      toggleBtn.textContent = 'Mostra elenco';
+      toggleBtn.setAttribute('aria-expanded', 'false');
       productsList.innerHTML = '';
       products.forEach((p) => {
         const chip = document.createElement('span');
@@ -600,37 +640,39 @@
       });
     } else {
       productsWrap.classList.add('hidden');
+      productsList.classList.add('hidden');
       productsList.innerHTML = '';
     }
 
-    // KPI calcolo sui consumi
+    // KPI calcolo sui consumi (solo metriche significative)
     const usages = state.usages;
     let activeCount = 0;
     let overageCount = 0;
-    let sumUsage = 0;
-    let sumPrepay = 0;
-    let sumOverage = 0;
+    let sumOverageCost = 0;
+    let hasOveragePrice = false;
 
     usages.forEach((u) => {
       const usageQty = Number(u.usageQuantity) || 0;
-      const prepayQty = Number(u.prepayQuantity) || 0;
       const overageQty = getEffectiveOverageQty(u);
+      const overageCost = getEffectiveOverageCost(u);
 
       if (usageQty > 0) activeCount += 1;
       if (overageQty > 0) overageCount += 1;
-      sumUsage += usageQty;
-      sumPrepay += prepayQty;
-      sumOverage += overageQty;
+      if (overageCost !== null) {
+        hasOveragePrice = true;
+        sumOverageCost += overageCost;
+      }
     });
 
     $('kpiTotalItems').textContent = formatNumber(usages.length);
     $('kpiActiveItems').textContent = formatNumber(activeCount);
     $('kpiOverageItems').textContent = formatNumber(overageCount);
-    $('kpiSumUsage').textContent = formatNumber(sumUsage);
-    $('kpiSumPrepay').textContent = formatNumber(sumPrepay);
-    $('kpiSumOverage').textContent = formatNumber(sumOverage);
+    $('kpiTotalOverageCost').textContent = hasOveragePrice
+      ? formatCurrency(sumOverageCost, ov.currency)
+      : '—';
 
     $('kpiOverageCard').classList.toggle('kpi-alert', overageCount > 0);
+    $('kpiOverageCostCard').classList.toggle('kpi-alert', hasOveragePrice && sumOverageCost > 0);
   }
 
   function getEffectiveOverageQty(item) {
@@ -643,6 +685,21 @@
       return usageQty - prepayQty;
     }
     return 0;
+  }
+
+  function getEffectiveOverageCost(item) {
+    if (item.overagePrice === undefined || item.overagePrice === null || item.overagePrice === '') {
+      return null;
+    }
+    const price = Number(item.overagePrice);
+    if (!Number.isFinite(price)) return null;
+    return getEffectiveOverageQty(item) * price;
+  }
+
+  function getUsageItemKey(item) {
+    const base = String(item.partNumber || item.name || '').trim();
+    const unit = String(item.unitOfMeasureType || '').trim();
+    return unit ? `${base}::${unit}` : base;
   }
 
   // =========================================================================
@@ -709,10 +766,15 @@
     const key = state.sortKey;
     const dir = state.sortDir === 'asc' ? 1 : -1;
     filtered.sort((a, b) => {
-      let va = key === 'overageQuantity' ? getEffectiveOverageQty(a) : a[key];
-      let vb = key === 'overageQuantity' ? getEffectiveOverageQty(b) : b[key];
+      const getVal = (item) => {
+        if (key === 'overageQuantity') return getEffectiveOverageQty(item);
+        if (key === 'overageCost') return getEffectiveOverageCost(item) ?? -1;
+        return item[key];
+      };
+      let va = getVal(a);
+      let vb = getVal(b);
 
-      const numKeys = ['prepayQuantity', 'usageQuantity', 'overageQuantity'];
+      const numKeys = ['prepayQuantity', 'usageQuantity', 'overageQuantity', 'overageCost'];
       if (numKeys.includes(key)) {
         va = Number(va) || 0;
         vb = Number(vb) || 0;
@@ -728,6 +790,7 @@
 
     updateSortHeaderIndicators();
     renderUsageTable(filtered);
+    syncSelectAllVisibleCheckbox();
   }
 
   function updateSortHeaderIndicators() {
@@ -761,14 +824,16 @@
 
     rows.forEach((item) => {
       const tr = document.createElement('tr');
+      const itemKey = getUsageItemKey(item);
+      const isSelected = state.selectedItemKeys.has(itemKey);
       const prepayQty = Number(item.prepayQuantity) || 0;
       const usageQty = Number(item.usageQuantity) || 0;
       const overageQty = getEffectiveOverageQty(item);
+      const overageCost = getEffectiveOverageCost(item);
       const isComputedOverage = item.overageQuantity === undefined && overageQty > 0;
 
-      if (overageQty > 0) {
-        tr.classList.add('row-overage');
-      }
+      if (overageQty > 0) tr.classList.add('row-overage');
+      if (isSelected) tr.classList.add('row-selected');
 
       const priceParts = [];
       if (item.prepayPrice !== undefined && item.prepayPrice !== null) {
@@ -785,7 +850,18 @@
         ? `<span class="overage-badge" title="${isComputedOverage ? 'Calcolato (usage - prepay)' : 'Valore overageQuantity API'}">${escapeHtml(formatNumber(overageQty))}${isComputedOverage ? '*' : ''}</span>`
         : `<span class="qty-muted">${escapeHtml(formatNumber(item.overageQuantity ?? 0))}</span>`;
 
+      let overageCostHtml = '<span class="qty-muted">—</span>';
+      if (overageCost !== null) {
+        const formattedCost = formatCurrency(overageCost, currency);
+        overageCostHtml = overageCost > 0
+          ? `<span class="overage-cost-val" title="${escapeHtml(`${formatNumber(overageQty)} × ${formatCurrency(item.overagePrice, currency)}`)}">${escapeHtml(formattedCost)}</span>`
+          : `<span class="qty-muted">${escapeHtml(formattedCost)}</span>`;
+      }
+
       tr.innerHTML = `
+        <td class="check-col">
+          <input type="checkbox" class="usage-row-check" ${isSelected ? 'checked' : ''} aria-label="Seleziona ${escapeHtml(item.name || item.partNumber || 'item')}" />
+        </td>
         <td>
           <div class="item-name">${escapeHtml(item.name || '—')}</div>
           ${item.usageNotes ? `<div class="item-note">${escapeHtml(item.usageNotes)}</div>` : ''}
@@ -796,16 +872,526 @@
         <td class="num-col">${escapeHtml(formatNumber(prepayQty))}</td>
         <td class="num-col"><strong>${escapeHtml(formatNumber(usageQty))}</strong></td>
         <td class="num-col">${overageHtml}</td>
+        <td class="num-col">${overageCostHtml}</td>
         <td class="num-col"><span class="helper-text">${escapeHtml(priceParts.join(' · ') || '—')}</span></td>
         <td style="text-align: right;">
           <button type="button" class="gc-btn gc-btn-secondary btn-xs">JSON</button>
         </td>
       `;
+
+      tr.querySelector('.usage-row-check').addEventListener('change', (e) => {
+        toggleItemSelection(item, e.target.checked);
+        tr.classList.toggle('row-selected', e.target.checked);
+      });
       tr.querySelector('button').addEventListener('click', () => {
         openJsonModal(`Voce Usage · ${item.name || item.partNumber || ''}`, item);
       });
       tbody.appendChild(tr);
     });
+  }
+
+  // =========================================================================
+  // SELEZIONE MULTI-ITEM & STEP 4 TREND NEL TEMPO
+  // =========================================================================
+  function toggleItemSelection(item, checked) {
+    const key = getUsageItemKey(item);
+    if (!key) return;
+    if (checked) {
+      state.selectedItemKeys.add(key);
+      state.selectedItemsMeta.set(key, {
+        key,
+        name: item.name || item.partNumber || key,
+        partNumber: item.partNumber || '',
+        unitOfMeasureType: item.unitOfMeasureType || ''
+      });
+    } else {
+      state.selectedItemKeys.delete(key);
+      state.selectedItemsMeta.delete(key);
+    }
+    updateSelectedItemsUI();
+  }
+
+  function syncSelectAllVisibleCheckbox() {
+    const selectAllEl = $('selectAllVisibleCheck');
+    if (!selectAllEl) return;
+    const visible = state.filteredUsages;
+    if (visible.length === 0) {
+      selectAllEl.checked = false;
+      selectAllEl.indeterminate = false;
+      return;
+    }
+    const checkedCount = visible.filter((item) => state.selectedItemKeys.has(getUsageItemKey(item))).length;
+    selectAllEl.checked = checkedCount === visible.length;
+    selectAllEl.indeterminate = checkedCount > 0 && checkedCount < visible.length;
+  }
+
+  function updateSelectedItemsUI() {
+    const count = state.selectedItemKeys.size;
+    $('selectedItemsCount').textContent = `${count} ${count === 1 ? 'item selezionato' : 'item selezionati'}`;
+    $('clearSelectedItemsBtn').disabled = count === 0;
+    $('goToTrendBtn').disabled = count === 0;
+    $('trendSelectedCount').textContent = String(count);
+
+    const chipsWrap = $('trendSelectedItemsList');
+    chipsWrap.innerHTML = '';
+
+    if (count === 0) {
+      chipsWrap.innerHTML = '<span class="helper-text">Seleziona uno o più item nella tabella dello Step 3.</span>';
+    } else {
+      let colorIdx = 0;
+      state.selectedItemKeys.forEach((key) => {
+        const meta = state.selectedItemsMeta.get(key) || { key, name: key, partNumber: '', unitOfMeasureType: '' };
+        const color = TREND_COLORS[colorIdx % TREND_COLORS.length];
+        colorIdx += 1;
+
+        const chip = document.createElement('span');
+        chip.className = 'trend-chip';
+        chip.innerHTML = `
+          <span class="trend-chip-dot" style="background: ${color};"></span>
+          <span>${escapeHtml(meta.name)}${meta.unitOfMeasureType ? ` (${escapeHtml(meta.unitOfMeasureType)})` : ''}</span>
+          <button type="button" class="trend-chip-remove" title="Rimuovi item" aria-label="Rimuovi">&times;</button>
+        `;
+        chip.querySelector('.trend-chip-remove').addEventListener('click', () => {
+          state.selectedItemKeys.delete(key);
+          state.selectedItemsMeta.delete(key);
+          updateSelectedItemsUI();
+          renderUsageTable(state.filteredUsages);
+          syncSelectAllVisibleCheckbox();
+        });
+        chipsWrap.appendChild(chip);
+      });
+    }
+
+    syncSelectAllVisibleCheckbox();
+    if (state.trendPeriodsLoaded.length > 0) {
+      renderTrendVisuals();
+    }
+  }
+
+  function renderTrendPeriodCheckboxes() {
+    const wrap = $('trendPeriodsCheckboxes');
+    wrap.innerHTML = '';
+    for (let i = 0; i < 12; i += 1) {
+      const label = document.createElement('label');
+      label.className = 'period-check-pill';
+      label.innerHTML = `
+        <input type="checkbox" class="trend-period-cb" value="${i}" />
+        <span>${i === 0 ? '0 (Corr.)' : `-${i}`}</span>
+      `;
+      wrap.appendChild(label);
+    }
+  }
+
+  function setTrendPeriodPreset(count) {
+    document.querySelectorAll('.trend-period-cb').forEach((cb) => {
+      cb.checked = Number(cb.value) < count;
+    });
+  }
+
+  function getSelectedTrendPeriodIndices() {
+    const indices = new Set();
+    document.querySelectorAll('.trend-period-cb:checked').forEach((cb) => {
+      indices.add(Number(cb.value));
+    });
+    const customRaw = $('customTrendPeriodsInput').value.trim();
+    if (customRaw) {
+      customRaw.split(/[\s,;]+/).forEach((part) => {
+        if (/^\d+$/.test(part)) {
+          indices.add(Number(part));
+        }
+      });
+    }
+    return Array.from(indices).filter((n) => Number.isInteger(n) && n >= 0).sort((a, b) => a - b);
+  }
+
+  function cachePeriodOverview(trustorId, index, overview) {
+    const startRaw = overview?.billingPeriodStartDate || overview?.startDate || '';
+    const endRaw = overview?.billingPeriodEndDate || overview?.endDate || '';
+    const label = buildShortPeriodLabel(index, startRaw, endRaw);
+    const entry = { index, overview, startRaw, endRaw, label };
+    state.periodCache.set(`${trustorId}::${index}`, entry);
+    return entry;
+  }
+
+  function buildShortPeriodLabel(index, startRaw, endRaw) {
+    if (startRaw) {
+      const d = new Date(startRaw);
+      if (!Number.isNaN(d.getTime())) {
+        const m = d.toLocaleDateString('it-IT', { month: 'short', year: '2-digit' });
+        return `${m} (idx ${index})`;
+      }
+    }
+    if (endRaw) {
+      const d = new Date(endRaw);
+      if (!Number.isNaN(d.getTime())) {
+        const m = d.toLocaleDateString('it-IT', { month: 'short', year: '2-digit' });
+        return `${m} (idx ${index})`;
+      }
+    }
+    return `Periodo ${index}`;
+  }
+
+  async function loadAndRenderTrend() {
+    clearAlerts();
+    if (!state.selectedTrustorId) {
+      showAlert('Seleziona prima un Trustor nello Step 1.', 'warning');
+      return;
+    }
+    if (state.selectedItemKeys.size === 0) {
+      showAlert('Seleziona almeno un item dalla tabella dello Step 3 per analizzarne il trend.', 'warning');
+      return;
+    }
+    const indices = getSelectedTrendPeriodIndices();
+    if (indices.length === 0) {
+      showAlert('Seleziona almeno un periodo (billingPeriodIndex) da confrontare.', 'warning');
+      return;
+    }
+
+    const btn = $('loadTrendBtn');
+    const statusEl = $('trendStatusText');
+    btn.disabled = true;
+    state.trendLoading = true;
+    statusEl.classList.remove('hidden');
+
+    const loaded = [];
+    const unavailable = [];
+    const failed = [];
+
+    for (let i = 0; i < indices.length; i += 1) {
+      const idx = indices[i];
+      const cacheKey = `${state.selectedTrustorId}::${idx}`;
+      if (state.periodCache.has(cacheKey)) {
+        loaded.push(state.periodCache.get(cacheKey));
+        continue;
+      }
+
+      statusEl.textContent = `Caricamento periodo billingPeriodIndex=${idx} (${i + 1}/${indices.length})...`;
+      const path = `/api/v2/billing/trusteebillingoverview/${encodeURIComponent(state.selectedTrustorId)}?billingPeriodIndex=${idx}`;
+      try {
+        const data = await gcFetchJson(path);
+        loaded.push(cachePeriodOverview(state.selectedTrustorId, idx, data || {}));
+      } catch (err) {
+        if (err.status === 404) {
+          unavailable.push(idx);
+        } else {
+          failed.push(`idx ${idx} (${err.message})`);
+        }
+      }
+    }
+
+    // Ordina cronologicamente dal più vecchio al più recente
+    loaded.sort((a, b) => {
+      const ta = a.startRaw ? Date.parse(a.startRaw) : NaN;
+      const tb = b.startRaw ? Date.parse(b.startRaw) : NaN;
+      if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) {
+        return ta - tb;
+      }
+      return b.index - a.index;
+    });
+
+    state.trendPeriodsLoaded = loaded;
+    state.trendLoading = false;
+    btn.disabled = false;
+
+    const statusNotes = [`Caricati ${loaded.length} periodi`];
+    if (unavailable.length > 0) statusNotes.push(`non disponibili (404): ${unavailable.join(', ')}`);
+    if (failed.length > 0) statusNotes.push(`errori: ${failed.join('; ')}`);
+    statusEl.textContent = statusNotes.join(' · ');
+
+    updateStepper(4);
+    renderTrendVisuals();
+  }
+
+  function findItemInPeriodOverview(overview, meta) {
+    const list = Array.isArray(overview?.usages) ? overview.usages : [];
+    const byKey = list.find((u) => getUsageItemKey(u) === meta.key);
+    if (byKey) return byKey;
+    if (meta.partNumber) {
+      const byPart = list.find((u) => u.partNumber === meta.partNumber);
+      if (byPart) return byPart;
+    }
+    return list.find((u) => u.name === meta.name) || null;
+  }
+
+  function buildTrendSeries() {
+    const periods = state.trendPeriodsLoaded;
+    const series = [];
+    let colorIdx = 0;
+
+    state.selectedItemKeys.forEach((key) => {
+      const meta = state.selectedItemsMeta.get(key) || { key, name: key, partNumber: '', unitOfMeasureType: '' };
+      const color = TREND_COLORS[colorIdx % TREND_COLORS.length];
+      colorIdx += 1;
+
+      const points = periods.map((p) => {
+        const match = findItemInPeriodOverview(p.overview, meta);
+        if (!match) {
+          return {
+            period: p,
+            found: false,
+            usageQty: null,
+            prepayQty: null,
+            overageQty: null,
+            overageCost: null,
+            currency: p.overview?.currency
+          };
+        }
+        return {
+          period: p,
+          found: true,
+          usageQty: Number(match.usageQuantity) || 0,
+          prepayQty: Number(match.prepayQuantity) || 0,
+          overageQty: getEffectiveOverageQty(match),
+          overageCost: getEffectiveOverageCost(match),
+          currency: p.overview?.currency
+        };
+      });
+
+      series.push({ meta, color, points });
+    });
+
+    return { periods, series };
+  }
+
+  function renderTrendVisuals() {
+    const periods = state.trendPeriodsLoaded;
+    const hasData = periods.length > 0 && state.selectedItemKeys.size > 0;
+
+    $('trendChartSection').classList.toggle('hidden', !hasData);
+    $('trendTableSection').classList.toggle('hidden', !hasData);
+    $('trendEmptyState').classList.toggle('hidden', hasData);
+    $('exportTrendCsvBtn').disabled = !hasData;
+
+    if (!hasData) {
+      $('trendChartSvg').innerHTML = '';
+      $('trendLegend').innerHTML = '';
+      $('trendTableHead').innerHTML = '';
+      $('trendTableBody').innerHTML = '';
+      return;
+    }
+
+    const { series } = buildTrendSeries();
+    renderTrendChartSvg(periods, series);
+    renderTrendMatrixTable(periods, series);
+  }
+
+  function renderTrendChartSvg(periods, series) {
+    const svg = $('trendChartSvg');
+    const legend = $('trendLegend');
+    const tooltip = $('trendTooltip');
+    tooltip.classList.add('hidden');
+
+    // Legenda
+    legend.innerHTML = '';
+    series.forEach((s) => {
+      const item = document.createElement('span');
+      item.className = 'trend-legend-item';
+      item.innerHTML = `
+        <span class="trend-chip-dot" style="background: ${s.color};"></span>
+        <span>${escapeHtml(s.meta.name)}${s.meta.unitOfMeasureType ? ` [${escapeHtml(s.meta.unitOfMeasureType)}]` : ''}</span>
+      `;
+      legend.appendChild(item);
+    });
+
+    const W = 920;
+    const H = 340;
+    const padL = 78;
+    const padR = 28;
+    const padT = 24;
+    const padB = 56;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+
+    let maxVal = 0;
+    series.forEach((s) => {
+      s.points.forEach((pt) => {
+        if (pt.found && pt.usageQty > maxVal) maxVal = pt.usageQty;
+      });
+    });
+    if (maxVal <= 0) maxVal = 1;
+    const yMax = maxVal * 1.12;
+
+    const xForIndex = (i) => {
+      if (periods.length === 1) return padL + plotW / 2;
+      return padL + (i / (periods.length - 1)) * plotW;
+    };
+    const yForVal = (v) => padT + plotH - (v / yMax) * plotH;
+
+    const parts = [];
+
+    // Griglia orizzontale & tick Y (5 livelli)
+    const tickCount = 5;
+    for (let t = 0; t <= tickCount; t += 1) {
+      const val = (yMax / tickCount) * t;
+      const y = yForVal(val).toFixed(1);
+      parts.push(`<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e5e7eb" stroke-width="1" />`);
+      parts.push(`<text x="${padL - 10}" y="${Number(y) + 4}" text-anchor="end" font-size="11" fill="#6b7280">${escapeHtml(formatNumber(Math.round(val * 100) / 100))}</text>`);
+    }
+
+    // Assi principali
+    parts.push(`<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#cbd5e1" stroke-width="1.2" />`);
+    parts.push(`<line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#cbd5e1" stroke-width="1.2" />`);
+
+    // Etichette asse X
+    periods.forEach((p, idx) => {
+      const x = xForIndex(idx).toFixed(1);
+      parts.push(`<line x1="${x}" y1="${padT + plotH}" x2="${x}" y2="${padT + plotH + 5}" stroke="#94a3b8" stroke-width="1" />`);
+      parts.push(`<text x="${x}" y="${padT + plotH + 22}" text-anchor="middle" font-size="11" fill="#475569">${escapeHtml(p.label)}</text>`);
+    });
+
+    // Linee e punti per ogni serie
+    series.forEach((s, sIdx) => {
+      let dPath = '';
+      s.points.forEach((pt, pIdx) => {
+        if (!pt.found) return;
+        const x = xForIndex(pIdx).toFixed(1);
+        const y = yForVal(pt.usageQty).toFixed(1);
+        const prevFound = pIdx > 0 && s.points[pIdx - 1].found;
+        dPath += `${prevFound ? 'L' : 'M'} ${x} ${y} `;
+      });
+      if (dPath.trim()) {
+        parts.push(`<path d="${dPath.trim()}" fill="none" stroke="${s.color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" />`);
+      }
+
+      s.points.forEach((pt, pIdx) => {
+        if (!pt.found) return;
+        const cx = xForIndex(pIdx).toFixed(1);
+        const cy = yForVal(pt.usageQty).toFixed(1);
+        const ringColor = pt.overageQty > 0 ? '#dc2626' : '#ffffff';
+        parts.push(
+          `<circle class="trend-pt" data-s="${sIdx}" data-p="${pIdx}" cx="${cx}" cy="${cy}" r="5" fill="${s.color}" stroke="${ringColor}" stroke-width="2" style="cursor:pointer;" />`
+        );
+      });
+    });
+
+    svg.innerHTML = parts.join('');
+
+    // Interattività tooltip
+    const chartWrap = $('trendChartWrap');
+    svg.querySelectorAll('.trend-pt').forEach((circle) => {
+      circle.addEventListener('mouseenter', (ev) => {
+        const s = series[Number(circle.dataset.s)];
+        const pt = s?.points[Number(circle.dataset.p)];
+        if (!s || !pt) return;
+
+        const dateRange = (pt.period.startRaw || pt.period.endRaw)
+          ? `${formatDateOnly(pt.period.startRaw)} → ${formatDateOnly(pt.period.endRaw)}`
+          : pt.period.label;
+
+        const overageCostStr = pt.overageCost !== null
+          ? `<div>Overage €: <strong>${escapeHtml(formatCurrency(pt.overageCost, pt.currency))}</strong></div>`
+          : '';
+
+        tooltip.innerHTML = `
+          <div style="font-weight:700; margin-bottom:3px; color:#93c5fd;">${escapeHtml(s.meta.name)}</div>
+          <div style="font-size:11px; color:#cbd5e1; margin-bottom:4px;">${escapeHtml(dateRange)} (idx ${pt.period.index})</div>
+          <div>Usage Qty: <strong>${escapeHtml(formatNumber(pt.usageQty))}</strong> ${escapeHtml(s.meta.unitOfMeasureType || '')}</div>
+          <div>Prepay Qty: ${escapeHtml(formatNumber(pt.prepayQty))}</div>
+          <div>Overage Qty: <strong>${escapeHtml(formatNumber(pt.overageQty))}</strong></div>
+          ${overageCostStr}
+        `;
+        tooltip.classList.remove('hidden');
+
+        const rect = chartWrap.getBoundingClientRect();
+        const ptRect = ev.target.getBoundingClientRect();
+        const left = Math.min(rect.width - 260, Math.max(8, ptRect.left - rect.left + 12));
+        const top = Math.max(8, ptRect.top - rect.top - 12);
+        tooltip.style.left = `${left}px`;
+        tooltip.style.top = `${top}px`;
+      });
+
+      circle.addEventListener('mouseleave', () => {
+        tooltip.classList.add('hidden');
+      });
+    });
+  }
+
+  function renderTrendMatrixTable(periods, series) {
+    const thead = $('trendTableHead');
+    const tbody = $('trendTableBody');
+
+    const periodHeaders = periods.map((p) => {
+      const sub = (p.startRaw || p.endRaw) ? `${formatDateOnly(p.startRaw)} → ${formatDateOnly(p.endRaw)}` : '';
+      return `<th class="num-col" title="${escapeHtml(sub)}">${escapeHtml(p.label)}</th>`;
+    }).join('');
+
+    thead.innerHTML = `
+      <tr>
+        <th>Item (Nome / Part Number)</th>
+        <th>Unità</th>
+        ${periodHeaders}
+        <th class="num-col">Variazione</th>
+      </tr>
+    `;
+
+    tbody.innerHTML = '';
+    series.forEach((s) => {
+      const tr = document.createElement('tr');
+      const cells = s.points.map((pt) => {
+        if (!pt.found) {
+          return '<td class="num-col"><span class="qty-muted">—</span></td>';
+        }
+        const ovMark = pt.overageQty > 0
+          ? ` <span class="overage-badge" title="Overage: ${escapeHtml(formatNumber(pt.overageQty))}">OV</span>`
+          : '';
+        return `<td class="num-col"><strong>${escapeHtml(formatNumber(pt.usageQty))}</strong>${ovMark}</td>`;
+      }).join('');
+
+      const foundPts = s.points.filter((pt) => pt.found);
+      let deltaHtml = '<span class="trend-delta-flat">—</span>';
+      if (foundPts.length >= 2) {
+        const firstVal = foundPts[0].usageQty;
+        const lastVal = foundPts[foundPts.length - 1].usageQty;
+        const diff = lastVal - firstVal;
+        const pct = firstVal !== 0 ? (diff / firstVal) * 100 : null;
+        const sign = diff > 0 ? '+' : '';
+        const cls = diff > 0 ? 'trend-delta-up' : (diff < 0 ? 'trend-delta-down' : 'trend-delta-flat');
+        const pctStr = pct !== null ? ` (${sign}${pct.toFixed(1)}%)` : '';
+        deltaHtml = `<span class="${cls}">${escapeHtml(`${sign}${formatNumber(diff)}${pctStr}`)}</span>`;
+      }
+
+      tr.innerHTML = `
+        <td>
+          <div style="display:flex; align-items:center; gap:7px;">
+            <span class="trend-chip-dot" style="background:${s.color};"></span>
+            <div>
+              <div class="item-name">${escapeHtml(s.meta.name)}</div>
+              ${s.meta.partNumber ? `<div class="item-note mono">${escapeHtml(s.meta.partNumber)}</div>` : ''}
+            </div>
+          </div>
+        </td>
+        <td>${s.meta.unitOfMeasureType ? `<span class="unit-chip">${escapeHtml(s.meta.unitOfMeasureType)}</span>` : '—'}</td>
+        ${cells}
+        <td class="num-col">${deltaHtml}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+  }
+
+  function exportTrendCsv() {
+    if (!state.trendPeriodsLoaded.length || !state.selectedItemKeys.size) return;
+    const { periods, series } = buildTrendSeries();
+    const csvEscape = (v) => {
+      const s = v === null || v === undefined ? '' : String(v);
+      return `"${s.replace(/"/g, '""')}"`;
+    };
+    const headers = [
+      'TrustorOrgId',
+      'ItemName',
+      'PartNumber',
+      'UnitOfMeasureType',
+      ...periods.map((p) => `${p.label} [${p.startRaw || ''}]`)
+    ];
+    const rows = series.map((s) => [
+      state.selectedTrustorId,
+      s.meta.name,
+      s.meta.partNumber,
+      s.meta.unitOfMeasureType,
+      ...s.points.map((pt) => (pt.found ? pt.usageQty : ''))
+    ].map(csvEscape).join(','));
+
+    const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
+    downloadBlob(csvContent, 'text/csv;charset=utf-8;', `trustee_billing_trend_${state.selectedTrustorId}.csv`);
   }
 
   // =========================================================================
@@ -837,6 +1423,7 @@
       'OverageQuantity',
       'PrepayPrice',
       'OveragePrice',
+      'OverageCost',
       'BundleQuantity',
       'UsageNotes'
     ];
@@ -864,6 +1451,7 @@
       u.overageQuantity ?? getEffectiveOverageQty(u),
       u.prepayPrice ?? '',
       u.overagePrice ?? '',
+      getEffectiveOverageCost(u) ?? '',
       u.bundleQuantity ?? '',
       u.usageNotes || ''
     ].map(csvEscape).join(','));
@@ -969,6 +1557,55 @@
       }
     });
 
+    $('toggleProductsBtn').addEventListener('click', () => {
+      state.productsExpanded = !state.productsExpanded;
+      $('enabledProductsList').classList.toggle('hidden', !state.productsExpanded);
+      $('toggleProductsBtn').textContent = state.productsExpanded ? 'Nascondi elenco' : 'Mostra elenco';
+      $('toggleProductsBtn').setAttribute('aria-expanded', String(state.productsExpanded));
+    });
+
+    $('selectAllVisibleCheck').addEventListener('change', (e) => {
+      const checked = e.target.checked;
+      state.filteredUsages.forEach((item) => {
+        const key = getUsageItemKey(item);
+        if (!key) return;
+        if (checked) {
+          state.selectedItemKeys.add(key);
+          state.selectedItemsMeta.set(key, {
+            key,
+            name: item.name || item.partNumber || key,
+            partNumber: item.partNumber || '',
+            unitOfMeasureType: item.unitOfMeasureType || ''
+          });
+        } else {
+          state.selectedItemKeys.delete(key);
+          state.selectedItemsMeta.delete(key);
+        }
+      });
+      updateSelectedItemsUI();
+      renderUsageTable(state.filteredUsages);
+    });
+
+    $('clearSelectedItemsBtn').addEventListener('click', () => {
+      state.selectedItemKeys.clear();
+      state.selectedItemsMeta.clear();
+      updateSelectedItemsUI();
+      renderUsageTable(state.filteredUsages);
+    });
+
+    $('goToTrendBtn').addEventListener('click', () => {
+      $('trendCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+
+    document.querySelectorAll('.period-preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setTrendPeriodPreset(Number(btn.dataset.preset));
+      });
+    });
+
+    $('loadTrendBtn').addEventListener('click', loadAndRenderTrend);
+    $('exportTrendCsvBtn').addEventListener('click', exportTrendCsv);
+
     $('filterTextInput').addEventListener('input', applyUsageFiltersAndRender);
     $('filterGroupSelect').addEventListener('change', applyUsageFiltersAndRender);
     $('filterUnitSelect').addEventListener('change', applyUsageFiltersAndRender);
@@ -982,7 +1619,7 @@
           state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
         } else {
           state.sortKey = key;
-          state.sortDir = ['prepayQuantity', 'usageQuantity', 'overageQuantity'].includes(key) ? 'desc' : 'asc';
+          state.sortDir = ['prepayQuantity', 'usageQuantity', 'overageQuantity', 'overageCost'].includes(key) ? 'desc' : 'asc';
         }
         applyUsageFiltersAndRender();
       });
