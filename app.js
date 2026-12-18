@@ -13,6 +13,9 @@
     defaultRegion: DEFAULT_REGION
   });
 
+  const RECENT_TRUSTORS_KEY = 'gc_trusteebilling_recent_trustors_v1';
+  const ITEM_PRESETS_KEY = 'gc_trusteebilling_item_presets_v1';
+
   const TREND_COLORS = [
     '#2563eb', '#dc2626', '#059669', '#d97706', '#7c3aed',
     '#0891b2', '#db2777', '#4f46e5', '#65a30d', '#ea580c'
@@ -35,8 +38,10 @@
     sortKey: 'usageQuantity',
     sortDir: 'desc',
     productsExpanded: false,
+    groupingExpanded: false,
     selectedItemKeys: new Set(),
     selectedItemsMeta: new Map(), // key -> { key, name, partNumber, unitOfMeasureType }
+    hiddenTrendSeriesKeys: new Set(),
     periodCache: new Map(),       // `${trustorOrgId}::${index}` -> { index, overview, startRaw, endRaw, label }
     trendPeriodsLoaded: [],       // [{ index, overview, startRaw, endRaw, label }]
     trendLoading: false,
@@ -127,6 +132,36 @@
     } else {
       showAlert('Clipboard API non disponibile in questo contesto.', 'warning');
     }
+  }
+
+  function loadLocalJson(key, fallback) {
+    try {
+      const raw = window.localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function saveLocalJson(key, value) {
+    try {
+      window.localStorage.setItem(key, JSON.stringify(value));
+    } catch {}
+  }
+
+  function syncUrlParams(trustorOrgId, periodIndex) {
+    try {
+      const url = new URL(window.location.href);
+      if (trustorOrgId) url.searchParams.set('trustorOrgId', trustorOrgId);
+      else url.searchParams.delete('trustorOrgId');
+
+      if (periodIndex !== '' && periodIndex !== null && periodIndex !== undefined) {
+        url.searchParams.set('billingPeriodIndex', String(periodIndex));
+      } else {
+        url.searchParams.delete('billingPeriodIndex');
+      }
+      window.history.replaceState(null, '', url.toString());
+    } catch {}
   }
 
   // =========================================================================
@@ -233,6 +268,7 @@
     state.filteredUsages = [];
     state.selectedItemKeys.clear();
     state.selectedItemsMeta.clear();
+    state.hiddenTrendSeriesKeys.clear();
     state.periodCache.clear();
     state.trendPeriodsLoaded = [];
     $('step2Card').classList.add('hidden');
@@ -247,6 +283,8 @@
     state.authenticated = true;
     updateAuthUI();
     updateStepper(1);
+    renderRecentTrustors();
+    renderSavedItemPresets();
 
     try {
       const [me, org] = await Promise.all([
@@ -389,14 +427,27 @@
   function populateTrustorsSelect() {
     const select = $('trustorSelect');
     const currentInput = $('trustorOrgIdInput').value.trim();
+    const filterTerm = ($('trustorFilterInput')?.value || '').trim().toLowerCase();
 
     if (state.trustors.length === 0) {
       select.innerHTML = '<option value="">Nessun trustor trovato — usa GUID manuale</option>';
       return;
     }
 
-    select.innerHTML = '<option value="">— Seleziona un\'organizzazione Trustor —</option>';
-    state.trustors.forEach((t) => {
+    const visibleList = filterTerm
+      ? state.trustors.filter((t) =>
+          t.name.toLowerCase().includes(filterTerm) ||
+          t.id.toLowerCase().includes(filterTerm)
+        )
+      : state.trustors;
+
+    if (visibleList.length === 0) {
+      select.innerHTML = `<option value="">Nessun trustor corrisponde a "${escapeHtml(filterTerm)}"</option>`;
+      return;
+    }
+
+    select.innerHTML = `<option value="">— Seleziona Trustor (${visibleList.length}/${state.trustors.length}) —</option>`;
+    visibleList.forEach((t) => {
       const opt = document.createElement('option');
       opt.value = t.id;
       const disabledSuffix = t.enabled === false ? ' [disabilitato]' : '';
@@ -406,10 +457,61 @@
 
     if (currentInput) {
       syncTrustorDropdownSelection(currentInput);
-    } else if (state.trustors.length === 1) {
+    } else if (!filterTerm && state.trustors.length === 1) {
       select.value = state.trustors[0].id;
       $('trustorOrgIdInput').value = state.trustors[0].id;
     }
+  }
+
+  function recordRecentTrustor(id, name) {
+    if (!id) return;
+    const list = loadLocalJson(RECENT_TRUSTORS_KEY, []);
+    const filtered = (Array.isArray(list) ? list : []).filter((x) => x && x.id !== id);
+    filtered.unshift({
+      id,
+      name: name || id,
+      lastUsedAt: new Date().toISOString()
+    });
+    saveLocalJson(RECENT_TRUSTORS_KEY, filtered.slice(0, 8));
+    renderRecentTrustors();
+  }
+
+  function renderRecentTrustors() {
+    const wrap = $('recentTrustorsWrap');
+    const listEl = $('recentTrustorsList');
+    if (!wrap || !listEl) return;
+
+    const list = loadLocalJson(RECENT_TRUSTORS_KEY, []);
+    if (!Array.isArray(list) || list.length === 0) {
+      wrap.classList.add('hidden');
+      listEl.innerHTML = '';
+      return;
+    }
+
+    wrap.classList.remove('hidden');
+    listEl.innerHTML = '';
+    list.forEach((entry) => {
+      const chip = document.createElement('span');
+      chip.className = 'recent-chip';
+      chip.title = `${entry.name} (${entry.id})`;
+      chip.innerHTML = `
+        <span>${escapeHtml(entry.name || entry.id)}</span>
+        <button type="button" class="recent-chip-del" title="Rimuovi dai recenti" aria-label="Rimuovi">&times;</button>
+      `;
+      chip.addEventListener('click', (e) => {
+        if (e.target.classList.contains('recent-chip-del')) return;
+        $('trustorOrgIdInput').value = entry.id;
+        syncTrustorDropdownSelection(entry.id);
+        fetchTrusteeBillingOverview();
+      });
+      chip.querySelector('.recent-chip-del').addEventListener('click', (e) => {
+        e.stopPropagation();
+        const next = loadLocalJson(RECENT_TRUSTORS_KEY, []).filter((x) => x.id !== entry.id);
+        saveLocalJson(RECENT_TRUSTORS_KEY, next);
+        renderRecentTrustors();
+      });
+      listEl.appendChild(chip);
+    });
   }
 
   function syncTrustorDropdownSelection(trustorId) {
@@ -472,6 +574,7 @@
     if (previousTrustorId && previousTrustorId !== trustorOrgId) {
       state.selectedItemKeys.clear();
       state.selectedItemsMeta.clear();
+      state.hiddenTrendSeriesKeys.clear();
       state.trendPeriodsLoaded = [];
       renderTrendVisuals();
     }
@@ -493,6 +596,11 @@
       if (periodIndex !== '') {
         cachePeriodOverview(trustorOrgId, Number(periodIndex), state.overview);
       }
+
+      const trustorMatch = state.trustors.find((t) => t.id === trustorOrgId);
+      const displayName = state.overview.organization?.name || state.overview.name || trustorMatch?.name || trustorOrgId;
+      recordRecentTrustor(trustorOrgId, displayName);
+      syncUrlParams(trustorOrgId, periodIndex);
 
       renderOverviewCard();
       populateUsageFilterOptions();
@@ -673,6 +781,76 @@
 
     $('kpiOverageCard').classList.toggle('kpi-alert', overageCount > 0);
     $('kpiOverageCostCard').classList.toggle('kpi-alert', hasOveragePrice && sumOverageCost > 0);
+
+    renderGroupingSummary();
+  }
+
+  function renderGroupingSummary() {
+    const wrap = $('groupingSummaryWrap');
+    const panel = $('groupingSummaryPanel');
+    const tbody = $('groupingSummaryBody');
+    const toggleBtn = $('toggleGroupingSummaryBtn');
+    const countBadge = $('groupingSummaryCount');
+    const usages = state.usages || [];
+    const currency = state.overview?.currency;
+
+    if (usages.length === 0) {
+      wrap.classList.add('hidden');
+      tbody.innerHTML = '';
+      return;
+    }
+
+    const map = new Map();
+    usages.forEach((u) => {
+      const grp = (u.grouping || '').trim() || '(Senza grouping)';
+      if (!map.has(grp)) {
+        map.set(grp, { grouping: grp, total: 0, active: 0, overage: 0, cost: 0, hasPrice: false });
+      }
+      const entry = map.get(grp);
+      entry.total += 1;
+      if ((Number(u.usageQuantity) || 0) > 0) entry.active += 1;
+      if (getEffectiveOverageQty(u) > 0) entry.overage += 1;
+      const c = getEffectiveOverageCost(u);
+      if (c !== null) {
+        entry.hasPrice = true;
+        entry.cost += c;
+      }
+    });
+
+    const rows = Array.from(map.values()).sort((a, b) => {
+      if (b.cost !== a.cost) return b.cost - a.cost;
+      if (b.overage !== a.overage) return b.overage - a.overage;
+      return a.grouping.localeCompare(b.grouping, 'it');
+    });
+
+    wrap.classList.remove('hidden');
+    countBadge.textContent = String(rows.length);
+
+    const hasAnyOverageCost = rows.some((r) => r.cost > 0);
+    state.groupingExpanded = hasAnyOverageCost;
+    panel.classList.toggle('hidden', !state.groupingExpanded);
+    toggleBtn.textContent = state.groupingExpanded ? 'Nascondi riepilogo' : 'Mostra riepilogo';
+    toggleBtn.setAttribute('aria-expanded', String(state.groupingExpanded));
+
+    tbody.innerHTML = '';
+    rows.forEach((r) => {
+      const tr = document.createElement('tr');
+      if (r.cost > 0) tr.classList.add('row-overage');
+      const costHtml = r.hasPrice
+        ? (r.cost > 0
+          ? `<span class="overage-cost-val">${escapeHtml(formatCurrency(r.cost, currency))}</span>`
+          : `<span class="qty-muted">${escapeHtml(formatCurrency(0, currency))}</span>`)
+        : '<span class="qty-muted">—</span>';
+
+      tr.innerHTML = `
+        <td><span class="group-chip">${escapeHtml(r.grouping)}</span></td>
+        <td class="num-col">${escapeHtml(formatNumber(r.total))}</td>
+        <td class="num-col">${escapeHtml(formatNumber(r.active))}</td>
+        <td class="num-col">${r.overage > 0 ? `<span class="overage-badge">${escapeHtml(formatNumber(r.overage))}</span>` : '<span class="qty-muted">0</span>'}</td>
+        <td class="num-col">${costHtml}</td>
+      `;
+      tbody.appendChild(tr);
+    });
   }
 
   function getEffectiveOverageQty(item) {
@@ -802,10 +980,65 @@
     });
   }
 
+  function getItemUnitLabel(item) {
+    return String(item?.unitOfMeasureType || '').trim() || '(n/d)';
+  }
+
+  function getActiveSelectionUnit() {
+    if (state.selectedItemKeys.size === 0) return null;
+    const first = state.selectedItemsMeta.values().next().value;
+    return first ? (String(first.unitOfMeasureType || '').trim() || '(n/d)') : null;
+  }
+
+  function computeRunRateContext() {
+    const ov = state.overview || {};
+    const startRaw = ov.billingPeriodStartDate || ov.startDate;
+    const endRaw = ov.billingPeriodEndDate || ov.endDate;
+    const startMs = startRaw ? Date.parse(startRaw) : NaN;
+    const endMs = endRaw ? Date.parse(endRaw) : NaN;
+    const nowMs = Date.now();
+
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+      return { valid: false, reason: 'Date periodo non disponibili' };
+    }
+    const totalMs = endMs - startMs;
+    const totalDays = totalMs / 86400000;
+    if (nowMs >= endMs) {
+      return { valid: false, reason: 'Periodo già concluso', totalDays };
+    }
+    if (nowMs <= startMs) {
+      return { valid: false, reason: 'Periodo non ancora iniziato', totalDays };
+    }
+    const elapsedMs = nowMs - startMs;
+    const elapsedDays = elapsedMs / 86400000;
+    const elapsedRatio = elapsedMs / totalMs;
+    return {
+      valid: true,
+      elapsedRatio,
+      elapsedDays,
+      totalDays
+    };
+  }
+
   function renderUsageTable(rows) {
     const tbody = $('usageTableBody');
     const wrap = $('usageTableWrap');
     const empty = $('usageEmptyState');
+    const showRunRate = $('showRunRateCheck').checked;
+    const runRateColHeader = $('runRateColHeader');
+    const runRateInfoBadge = $('runRateInfoBadge');
+
+    runRateColHeader.classList.toggle('hidden', !showRunRate);
+    let runRateCtx = { valid: false };
+    if (showRunRate) {
+      runRateCtx = computeRunRateContext();
+      runRateInfoBadge.classList.remove('hidden');
+      runRateInfoBadge.textContent = runRateCtx.valid
+        ? `Giorno ${runRateCtx.elapsedDays.toFixed(1)}/${Math.round(runRateCtx.totalDays)} (${(runRateCtx.elapsedRatio * 100).toFixed(0)}%)`
+        : runRateCtx.reason;
+    } else {
+      runRateInfoBadge.classList.add('hidden');
+    }
 
     if (rows.length === 0) {
       wrap.classList.add('hidden');
@@ -821,11 +1054,14 @@
     tbody.innerHTML = '';
 
     const currency = state.overview?.currency;
+    const activeUnit = getActiveSelectionUnit();
 
     rows.forEach((item) => {
       const tr = document.createElement('tr');
       const itemKey = getUsageItemKey(item);
+      const itemUnit = getItemUnitLabel(item);
       const isSelected = state.selectedItemKeys.has(itemKey);
+      const isIncompatible = Boolean(activeUnit && !isSelected && itemUnit !== activeUnit);
       const prepayQty = Number(item.prepayQuantity) || 0;
       const usageQty = Number(item.usageQuantity) || 0;
       const overageQty = getEffectiveOverageQty(item);
@@ -834,6 +1070,7 @@
 
       if (overageQty > 0) tr.classList.add('row-overage');
       if (isSelected) tr.classList.add('row-selected');
+      if (isIncompatible) tr.classList.add('row-incompatible');
 
       const priceParts = [];
       if (item.prepayPrice !== undefined && item.prepayPrice !== null) {
@@ -858,9 +1095,37 @@
           : `<span class="qty-muted">${escapeHtml(formattedCost)}</span>`;
       }
 
+      let runRateCellHtml = '';
+      if (showRunRate) {
+        if (!runRateCtx.valid) {
+          runRateCellHtml = '<td class="num-col"><span class="qty-muted">—</span></td>';
+        } else {
+          const projUsage = usageQty / runRateCtx.elapsedRatio;
+          const projOverage = prepayQty > 0 ? Math.max(0, projUsage - prepayQty) : 0;
+          const hasPrice = item.overagePrice !== undefined && item.overagePrice !== null && Number.isFinite(Number(item.overagePrice));
+          const projCostHtml = (projOverage > 0 && hasPrice)
+            ? `<div class="item-note">${escapeHtml(formatCurrency(projOverage * Number(item.overagePrice), currency))} stim.</div>`
+            : '';
+          const riskBadge = (prepayQty > 0 && projUsage > prepayQty && usageQty <= prepayQty)
+            ? '<div><span class="runrate-warn">Rischio sforamento</span></div>'
+            : '';
+          runRateCellHtml = `
+            <td class="num-col">
+              <strong>${escapeHtml(formatNumber(Math.round(projUsage * 100) / 100))}</strong>
+              ${projCostHtml}
+              ${riskBadge}
+            </td>
+          `;
+        }
+      }
+
+      const checkTitle = isIncompatible
+        ? `Unità "${itemUnit}" diversa da "${activeUnit}" (consentita solo selezione omogenea)`
+        : `Seleziona ${item.name || item.partNumber || 'item'}`;
+
       tr.innerHTML = `
         <td class="check-col">
-          <input type="checkbox" class="usage-row-check" ${isSelected ? 'checked' : ''} aria-label="Seleziona ${escapeHtml(item.name || item.partNumber || 'item')}" />
+          <input type="checkbox" class="usage-row-check" ${isSelected ? 'checked' : ''} ${isIncompatible ? 'disabled' : ''} title="${escapeHtml(checkTitle)}" aria-label="${escapeHtml(checkTitle)}" />
         </td>
         <td>
           <div class="item-name">${escapeHtml(item.name || '—')}</div>
@@ -873,6 +1138,7 @@
         <td class="num-col"><strong>${escapeHtml(formatNumber(usageQty))}</strong></td>
         <td class="num-col">${overageHtml}</td>
         <td class="num-col">${overageCostHtml}</td>
+        ${runRateCellHtml}
         <td class="num-col"><span class="helper-text">${escapeHtml(priceParts.join(' · ') || '—')}</span></td>
         <td style="text-align: right;">
           <button type="button" class="gc-btn gc-btn-secondary btn-xs">JSON</button>
@@ -881,7 +1147,6 @@
 
       tr.querySelector('.usage-row-check').addEventListener('change', (e) => {
         toggleItemSelection(item, e.target.checked);
-        tr.classList.toggle('row-selected', e.target.checked);
       });
       tr.querySelector('button').addEventListener('click', () => {
         openJsonModal(`Voce Usage · ${item.name || item.partNumber || ''}`, item);
@@ -891,12 +1156,19 @@
   }
 
   // =========================================================================
-  // SELEZIONE MULTI-ITEM & STEP 4 TREND NEL TEMPO
+  // SELEZIONE MULTI-ITEM (OMOGENEA) & PRESET PREFERITI
   // =========================================================================
   function toggleItemSelection(item, checked) {
     const key = getUsageItemKey(item);
     if (!key) return;
     if (checked) {
+      const activeUnit = getActiveSelectionUnit();
+      const itemUnit = getItemUnitLabel(item);
+      if (activeUnit && itemUnit !== activeUnit) {
+        showAlert(`Selezione limitata a dati omogenei: l'unità attiva è "${activeUnit}". Deseleziona prima gli altri item per selezionare "${itemUnit}".`, 'warning');
+        renderUsageTable(state.filteredUsages);
+        return;
+      }
       state.selectedItemKeys.add(key);
       state.selectedItemsMeta.set(key, {
         key,
@@ -907,36 +1179,53 @@
     } else {
       state.selectedItemKeys.delete(key);
       state.selectedItemsMeta.delete(key);
+      state.hiddenTrendSeriesKeys.delete(key);
     }
     updateSelectedItemsUI();
+    renderUsageTable(state.filteredUsages);
   }
 
   function syncSelectAllVisibleCheckbox() {
     const selectAllEl = $('selectAllVisibleCheck');
     if (!selectAllEl) return;
-    const visible = state.filteredUsages;
-    if (visible.length === 0) {
+    const activeUnit = getActiveSelectionUnit();
+    const compatible = activeUnit
+      ? state.filteredUsages.filter((item) => getItemUnitLabel(item) === activeUnit)
+      : state.filteredUsages;
+    if (compatible.length === 0) {
       selectAllEl.checked = false;
       selectAllEl.indeterminate = false;
       return;
     }
-    const checkedCount = visible.filter((item) => state.selectedItemKeys.has(getUsageItemKey(item))).length;
-    selectAllEl.checked = checkedCount === visible.length;
-    selectAllEl.indeterminate = checkedCount > 0 && checkedCount < visible.length;
+    const checkedCount = compatible.filter((item) => state.selectedItemKeys.has(getUsageItemKey(item))).length;
+    selectAllEl.checked = checkedCount === compatible.length;
+    selectAllEl.indeterminate = checkedCount > 0 && checkedCount < compatible.length;
   }
 
   function updateSelectedItemsUI() {
     const count = state.selectedItemKeys.size;
+    const activeUnit = getActiveSelectionUnit();
+
     $('selectedItemsCount').textContent = `${count} ${count === 1 ? 'item selezionato' : 'item selezionati'}`;
+    $('saveItemPresetBtn').disabled = count === 0;
     $('clearSelectedItemsBtn').disabled = count === 0;
     $('goToTrendBtn').disabled = count === 0;
     $('trendSelectedCount').textContent = String(count);
+
+    const unitBadge = $('selectedUnitBadge');
+    if (activeUnit) {
+      unitBadge.classList.remove('hidden');
+      unitBadge.textContent = `Unità: ${activeUnit}`;
+    } else {
+      unitBadge.classList.add('hidden');
+      unitBadge.textContent = '';
+    }
 
     const chipsWrap = $('trendSelectedItemsList');
     chipsWrap.innerHTML = '';
 
     if (count === 0) {
-      chipsWrap.innerHTML = '<span class="helper-text">Seleziona uno o più item nella tabella dello Step 3.</span>';
+      chipsWrap.innerHTML = '<span class="helper-text">Seleziona uno o più item omogenei nella tabella dello Step 3.</span>';
     } else {
       let colorIdx = 0;
       state.selectedItemKeys.forEach((key) => {
@@ -954,6 +1243,7 @@
         chip.querySelector('.trend-chip-remove').addEventListener('click', () => {
           state.selectedItemKeys.delete(key);
           state.selectedItemsMeta.delete(key);
+          state.hiddenTrendSeriesKeys.delete(key);
           updateSelectedItemsUI();
           renderUsageTable(state.filteredUsages);
           syncSelectAllVisibleCheckbox();
@@ -966,6 +1256,81 @@
     if (state.trendPeriodsLoaded.length > 0) {
       renderTrendVisuals();
     }
+  }
+
+  function saveCurrentItemPreset() {
+    if (state.selectedItemKeys.size === 0) return;
+    const unit = getActiveSelectionUnit() || '';
+    const defaultName = Array.from(state.selectedItemsMeta.values())
+      .slice(0, 2)
+      .map((m) => m.name)
+      .join(' + ');
+    const name = window.prompt('Nome del set di item preferito:', defaultName);
+    if (!name || !name.trim()) return;
+
+    const presets = loadLocalJson(ITEM_PRESETS_KEY, []);
+    const next = Array.isArray(presets) ? presets : [];
+    next.unshift({
+      id: `${Date.now()}`,
+      name: name.trim(),
+      unit,
+      items: Array.from(state.selectedItemsMeta.values())
+    });
+    saveLocalJson(ITEM_PRESETS_KEY, next.slice(0, 12));
+    renderSavedItemPresets();
+    showAlert(`Preferito "${name.trim()}" salvato.`, 'success');
+  }
+
+  function applySavedItemPreset(preset) {
+    if (!preset || !Array.isArray(preset.items) || preset.items.length === 0) return;
+    state.selectedItemKeys.clear();
+    state.selectedItemsMeta.clear();
+    state.hiddenTrendSeriesKeys.clear();
+
+    preset.items.forEach((m) => {
+      if (m && m.key) {
+        state.selectedItemKeys.add(m.key);
+        state.selectedItemsMeta.set(m.key, m);
+      }
+    });
+    updateSelectedItemsUI();
+    renderUsageTable(state.filteredUsages);
+  }
+
+  function renderSavedItemPresets() {
+    const wrap = $('savedPresetsWrap');
+    const listEl = $('savedPresetsList');
+    if (!wrap || !listEl) return;
+
+    const presets = loadLocalJson(ITEM_PRESETS_KEY, []);
+    if (!Array.isArray(presets) || presets.length === 0) {
+      wrap.classList.add('hidden');
+      listEl.innerHTML = '';
+      return;
+    }
+
+    wrap.classList.remove('hidden');
+    listEl.innerHTML = '';
+    presets.forEach((preset) => {
+      const chip = document.createElement('span');
+      chip.className = 'recent-chip';
+      chip.title = `${preset.items?.length || 0} item (${preset.unit || 'n/d'})`;
+      chip.innerHTML = `
+        <span>${escapeHtml(preset.name)} (${preset.items?.length || 0}${preset.unit ? ` · ${escapeHtml(preset.unit)}` : ''})</span>
+        <button type="button" class="recent-chip-del" title="Elimina preferito" aria-label="Elimina">&times;</button>
+      `;
+      chip.addEventListener('click', (e) => {
+        if (e.target.classList.contains('recent-chip-del')) return;
+        applySavedItemPreset(preset);
+      });
+      chip.querySelector('.recent-chip-del').addEventListener('click', (e) => {
+        e.stopPropagation();
+        const next = loadLocalJson(ITEM_PRESETS_KEY, []).filter((p) => p.id !== preset.id);
+        saveLocalJson(ITEM_PRESETS_KEY, next);
+        renderSavedItemPresets();
+      });
+      listEl.appendChild(chip);
+    });
   }
 
   function renderTrendPeriodCheckboxes() {
@@ -1175,49 +1540,159 @@
     renderTrendMatrixTable(periods, series);
   }
 
+  function getChartBaseValue(seriesItem, metricKey) {
+    const readVal = (pt) => {
+      if (!pt.found) return null;
+      if (metricKey === 'overage_qty') return pt.overageQty;
+      if (metricKey === 'overage_cost') return pt.overageCost ?? 0;
+      return pt.usageQty;
+    };
+    for (let i = 0; i < seriesItem.points.length; i += 1) {
+      const v = readVal(seriesItem.points[i]);
+      if (v !== null && v > 0) return v;
+    }
+    return null;
+  }
+
+  function buildOverageAreaPaths(points, xForIndex, yForVal) {
+    const paths = [];
+    for (let i = 0; i < points.length - 1; i += 1) {
+      const a = points[i];
+      const b = points[i + 1];
+      if (!a.found || !b.found) continue;
+
+      const u0 = a.usageQty;
+      const p0 = a.prepayQty;
+      const u1 = b.usageQty;
+      const p1 = b.prepayQty;
+
+      const over0 = u0 > p0;
+      const over1 = u1 > p1;
+      if (!over0 && !over1) continue;
+
+      const x0 = xForIndex(i);
+      const x1 = xForIndex(i + 1);
+
+      if (over0 && over1) {
+        paths.push(
+          `M ${x0.toFixed(1)} ${yForVal(u0).toFixed(1)} ` +
+          `L ${x1.toFixed(1)} ${yForVal(u1).toFixed(1)} ` +
+          `L ${x1.toFixed(1)} ${yForVal(p1).toFixed(1)} ` +
+          `L ${x0.toFixed(1)} ${yForVal(p0).toFixed(1)} Z`
+        );
+      } else {
+        const denom = (u1 - u0) - (p1 - p0);
+        if (Math.abs(denom) < 1e-9) continue;
+        const t = Math.max(0, Math.min(1, (p0 - u0) / denom));
+        const xc = x0 + t * (x1 - x0);
+        const vc = u0 + t * (u1 - u0);
+        const yc = yForVal(vc);
+
+        if (over0) {
+          paths.push(
+            `M ${x0.toFixed(1)} ${yForVal(u0).toFixed(1)} ` +
+            `L ${xc.toFixed(1)} ${yc.toFixed(1)} ` +
+            `L ${x0.toFixed(1)} ${yForVal(p0).toFixed(1)} Z`
+          );
+        } else {
+          paths.push(
+            `M ${xc.toFixed(1)} ${yc.toFixed(1)} ` +
+            `L ${x1.toFixed(1)} ${yForVal(u1).toFixed(1)} ` +
+            `L ${x1.toFixed(1)} ${yForVal(p1).toFixed(1)} Z`
+          );
+        }
+      }
+    }
+    return paths;
+  }
+
   function renderTrendChartSvg(periods, series) {
     const svg = $('trendChartSvg');
     const legend = $('trendLegend');
     const tooltip = $('trendTooltip');
-    const showPrepay = $('showPrepayInChartCheck').checked;
+    const metric = $('trendMetricSelect').value;
+    const scale = $('trendScaleSelect').value;
+    const isUsageMetric = metric === 'usage_prepay';
+    const isAbsolute = scale === 'absolute';
+
+    $('prepayToggleWrap').classList.toggle('hidden', !isUsageMetric || !isAbsolute);
+    $('overageAreaToggleWrap').classList.toggle('hidden', !isUsageMetric || !isAbsolute);
+
+    const showPrepay = isUsageMetric && isAbsolute && $('showPrepayInChartCheck').checked;
+    const showOverageArea = showPrepay && $('showOverageAreaCheck').checked;
     tooltip.classList.add('hidden');
 
-    // Legenda
+    // Legenda cliccabile
     legend.innerHTML = '';
     series.forEach((s) => {
-      const item = document.createElement('span');
-      item.className = 'trend-legend-item';
+      const isHidden = state.hiddenTrendSeriesKeys.has(s.meta.key);
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = `trend-legend-item is-clickable${isHidden ? ' is-hidden' : ''}`;
+      item.title = isHidden ? 'Clicca per mostrare nel grafico' : 'Clicca per nascondere dal grafico';
       item.innerHTML = `
         <span class="trend-chip-dot" style="background: ${s.color};"></span>
         <span>${escapeHtml(s.meta.name)}${s.meta.unitOfMeasureType ? ` [${escapeHtml(s.meta.unitOfMeasureType)}]` : ''}</span>
       `;
+      item.addEventListener('click', () => {
+        if (state.hiddenTrendSeriesKeys.has(s.meta.key)) {
+          state.hiddenTrendSeriesKeys.delete(s.meta.key);
+        } else {
+          state.hiddenTrendSeriesKeys.add(s.meta.key);
+        }
+        renderTrendChartSvg(periods, series);
+      });
       legend.appendChild(item);
     });
     if (showPrepay) {
       const prepayNote = document.createElement('span');
       prepayNote.className = 'helper-text';
-      prepayNote.textContent = '(Linea continua = Usage · Tratteggiata = Prepay)';
+      prepayNote.textContent = showOverageArea
+        ? '(Continua = Usage · Tratteggiata = Prepay · Rosso = Overage)'
+        : '(Continua = Usage · Tratteggiata = Prepay)';
       legend.appendChild(prepayNote);
     }
 
+    const visibleSeries = series.filter((s) => !state.hiddenTrendSeriesKeys.has(s.meta.key));
+
     const W = 920;
-    const H = 340;
-    const padL = 78;
+    const H = 350;
+    const padL = 82;
     const padR = 28;
     const padT = 24;
-    const padB = 56;
+    const padB = 58;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
 
+    const rawMetricVal = (pt) => {
+      if (!pt.found) return null;
+      if (metric === 'overage_qty') return pt.overageQty;
+      if (metric === 'overage_cost') return pt.overageCost ?? 0;
+      return pt.usageQty;
+    };
+
+    const seriesPlotData = visibleSeries.map((s) => {
+      const base = !isAbsolute ? getChartBaseValue(s, metric) : null;
+      const plotVals = s.points.map((pt) => {
+        const raw = rawMetricVal(pt);
+        if (raw === null) return null;
+        if (isAbsolute) return raw;
+        if (!base) return 0;
+        return (raw / base) * 100;
+      });
+      return { s, plotVals, base };
+    });
+
     let maxVal = 0;
-    series.forEach((s) => {
-      s.points.forEach((pt) => {
-        if (!pt.found) return;
-        if (pt.usageQty > maxVal) maxVal = pt.usageQty;
-        if (showPrepay && pt.prepayQty > maxVal) maxVal = pt.prepayQty;
+    seriesPlotData.forEach(({ s, plotVals }) => {
+      plotVals.forEach((v, idx) => {
+        if (v !== null && v > maxVal) maxVal = v;
+        if (showPrepay && s.points[idx].found && s.points[idx].prepayQty > maxVal) {
+          maxVal = s.points[idx].prepayQty;
+        }
       });
     });
-    if (maxVal <= 0) maxVal = 1;
+    if (maxVal <= 0) maxVal = isAbsolute ? 1 : 100;
     const yMax = maxVal * 1.12;
 
     const xForIndex = (i) => {
@@ -1225,6 +1700,14 @@
       return padL + (i / (periods.length - 1)) * plotW;
     };
     const yForVal = (v) => padT + plotH - (v / yMax) * plotH;
+
+    const currencySample = periods.find((p) => p.overview?.currency)?.overview?.currency;
+    const formatYTick = (val) => {
+      const rounded = Math.round(val * 100) / 100;
+      if (!isAbsolute) return `${formatNumber(rounded)}`;
+      if (metric === 'overage_cost') return formatCurrency(rounded, currencySample);
+      return formatNumber(rounded);
+    };
 
     const parts = [];
 
@@ -1234,7 +1717,12 @@
       const val = (yMax / tickCount) * t;
       const y = yForVal(val).toFixed(1);
       parts.push(`<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#e5e7eb" stroke-width="1" />`);
-      parts.push(`<text x="${padL - 10}" y="${Number(y) + 4}" text-anchor="end" font-size="11" fill="#6b7280">${escapeHtml(formatNumber(Math.round(val * 100) / 100))}</text>`);
+      parts.push(`<text x="${padL - 10}" y="${Number(y) + 4}" text-anchor="end" font-size="11" fill="#6b7280">${escapeHtml(formatYTick(val))}</text>`);
+    }
+
+    if (!isAbsolute && 100 <= yMax) {
+      const y100 = yForVal(100).toFixed(1);
+      parts.push(`<line x1="${padL}" y1="${y100}" x2="${W - padR}" y2="${y100}" stroke="#94a3b8" stroke-width="1" stroke-dasharray="4 4" />`);
     }
 
     // Assi principali
@@ -1248,14 +1736,30 @@
       parts.push(`<text x="${x}" y="${padT + plotH + 22}" text-anchor="middle" font-size="11" fill="#475569">${escapeHtml(p.label)}</text>`);
     });
 
-    // Linee e punti per ogni serie (Usage continua + Prepay tratteggiata con marker quadrato)
-    series.forEach((s, sIdx) => {
+    if (visibleSeries.length === 0) {
+      parts.push(`<text x="${padL + plotW / 2}" y="${padT + plotH / 2}" text-anchor="middle" font-size="13" fill="#6b7280">Tutte le serie sono nascoste: clicca un item in legenda per mostrarlo.</text>`);
+      svg.innerHTML = parts.join('');
+      return;
+    }
+
+    // Area di overage (solo in Usage + Prepay assoluto)
+    if (showOverageArea) {
+      seriesPlotData.forEach(({ s }) => {
+        const areaPaths = buildOverageAreaPaths(s.points, xForIndex, yForVal);
+        areaPaths.forEach((d) => {
+          parts.push(`<path d="${d}" fill="#ef4444" fill-opacity="0.16" />`);
+        });
+      });
+    }
+
+    // Linee e marker
+    seriesPlotData.forEach(({ s, plotVals }) => {
       let dPath = '';
-      s.points.forEach((pt, pIdx) => {
-        if (!pt.found) return;
+      plotVals.forEach((val, pIdx) => {
+        if (val === null) return;
         const x = xForIndex(pIdx).toFixed(1);
-        const y = yForVal(pt.usageQty).toFixed(1);
-        const prevFound = pIdx > 0 && s.points[pIdx - 1].found;
+        const y = yForVal(val).toFixed(1);
+        const prevFound = pIdx > 0 && plotVals[pIdx - 1] !== null;
         dPath += `${prevFound ? 'L' : 'M'} ${x} ${y} `;
       });
       if (dPath.trim()) {
@@ -1276,64 +1780,182 @@
         }
       }
 
-      s.points.forEach((pt, pIdx) => {
-        if (!pt.found) return;
+      plotVals.forEach((val, pIdx) => {
+        if (val === null) return;
+        const pt = s.points[pIdx];
         const cx = xForIndex(pIdx).toFixed(1);
-        const cy = yForVal(pt.usageQty).toFixed(1);
+        const cy = yForVal(val).toFixed(1);
         const ringColor = pt.overageQty > 0 ? '#dc2626' : '#ffffff';
         parts.push(
-          `<circle class="trend-pt" data-s="${sIdx}" data-p="${pIdx}" cx="${cx}" cy="${cy}" r="4.5" fill="${s.color}" stroke="${ringColor}" stroke-width="2" style="cursor:pointer;" />`
+          `<circle cx="${cx}" cy="${cy}" r="4.5" fill="${s.color}" stroke="${ringColor}" stroke-width="2" />`
         );
         if (showPrepay) {
           const px = xForIndex(pIdx).toFixed(1);
           const py = yForVal(pt.prepayQty).toFixed(1);
           parts.push(
-            `<rect class="trend-pt" data-s="${sIdx}" data-p="${pIdx}" x="${Number(px) - 5.5}" y="${Number(py) - 5.5}" width="11" height="11" rx="2" fill="none" pointer-events="all" stroke="${s.color}" stroke-width="1.8" style="cursor:pointer;" />`
+            `<rect x="${Number(px) - 5.5}" y="${Number(py) - 5.5}" width="11" height="11" rx="2" fill="none" stroke="${s.color}" stroke-width="1.8" />`
           );
         }
       });
     });
 
+    // Crosshair verticale + overlay interattivo multi-serie
+    parts.push(`<line id="trendCrosshair" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="#64748b" stroke-width="1.2" stroke-dasharray="4 3" visibility="hidden" />`);
+    parts.push(`<rect id="trendPlotOverlay" x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="transparent" style="cursor:crosshair;" />`);
+
     svg.innerHTML = parts.join('');
 
-    // Interattività tooltip
     const chartWrap = $('trendChartWrap');
-    svg.querySelectorAll('.trend-pt').forEach((circle) => {
-      circle.addEventListener('mouseenter', (ev) => {
-        const s = series[Number(circle.dataset.s)];
-        const pt = s?.points[Number(circle.dataset.p)];
-        if (!s || !pt) return;
+    const crosshair = svg.querySelector('#trendCrosshair');
+    const overlay = svg.querySelector('#trendPlotOverlay');
 
-        const dateRange = (pt.period.startRaw || pt.period.endRaw)
-          ? `${formatDateOnly(pt.period.startRaw)} → ${formatDateOnly(pt.period.endRaw)}`
-          : pt.period.label;
+    if (overlay && crosshair) {
+      overlay.addEventListener('mousemove', (ev) => {
+        const svgRect = svg.getBoundingClientRect();
+        if (!svgRect.width) return;
+        const relX = ((ev.clientX - svgRect.left) / svgRect.width) * W;
 
-        const overageCostStr = pt.overageCost !== null
-          ? `<div>Overage €: <strong>${escapeHtml(formatCurrency(pt.overageCost, pt.currency))}</strong></div>`
-          : '';
+        let nearestIdx = 0;
+        let bestDist = Infinity;
+        for (let i = 0; i < periods.length; i += 1) {
+          const dist = Math.abs(xForIndex(i) - relX);
+          if (dist < bestDist) {
+            bestDist = dist;
+            nearestIdx = i;
+          }
+        }
+
+        const snapX = xForIndex(nearestIdx);
+        crosshair.setAttribute('x1', snapX.toFixed(1));
+        crosshair.setAttribute('x2', snapX.toFixed(1));
+        crosshair.setAttribute('visibility', 'visible');
+
+        const period = periods[nearestIdx];
+        const dateRange = (period.startRaw || period.endRaw)
+          ? `${formatDateOnly(period.startRaw)} → ${formatDateOnly(period.endRaw)}`
+          : period.label;
+
+        const itemRows = seriesPlotData.map(({ s, plotVals }) => {
+          const pt = s.points[nearestIdx];
+          const pVal = plotVals[nearestIdx];
+          if (!pt || !pt.found) {
+            return `
+              <div style="display:flex; align-items:center; gap:6px; margin-top:4px; opacity:0.65;">
+                <span class="trend-chip-dot" style="background:${s.color};"></span>
+                <span>${escapeHtml(s.meta.name)}: —</span>
+              </div>
+            `;
+          }
+          let detailLine = '';
+          if (!isAbsolute) {
+            detailLine = `Indice <strong>${escapeHtml(formatNumber(Math.round(pVal * 10) / 10))}</strong>`;
+          } else if (metric === 'overage_qty') {
+            detailLine = `Overage Qty: <strong>${escapeHtml(formatNumber(pt.overageQty))}</strong>`;
+          } else if (metric === 'overage_cost') {
+            detailLine = `Overage &euro;: <strong>${escapeHtml(pt.overageCost !== null ? formatCurrency(pt.overageCost, pt.currency) : '—')}</strong>`;
+          } else {
+            const ovBadge = pt.overageQty > 0 ? ` · <span style="color:#fca5a5;">OV ${escapeHtml(formatNumber(pt.overageQty))}</span>` : '';
+            const costBit = (pt.overageCost !== null && pt.overageCost > 0) ? ` (${escapeHtml(formatCurrency(pt.overageCost, pt.currency))})` : '';
+            detailLine = `Usage: <strong>${escapeHtml(formatNumber(pt.usageQty))}</strong> · Prepay: ${escapeHtml(formatNumber(pt.prepayQty))}${ovBadge}${costBit}`;
+          }
+          return `
+            <div style="margin-top:5px;">
+              <div style="display:flex; align-items:center; gap:6px; font-weight:700; color:#e2e8f0;">
+                <span class="trend-chip-dot" style="background:${s.color};"></span>
+                <span>${escapeHtml(s.meta.name)}</span>
+              </div>
+              <div style="padding-left:15px; font-size:11.5px; color:#cbd5e1;">${detailLine}</div>
+            </div>
+          `;
+        }).join('');
 
         tooltip.innerHTML = `
-          <div style="font-weight:700; margin-bottom:3px; color:#93c5fd;">${escapeHtml(s.meta.name)}</div>
-          <div style="font-size:11px; color:#cbd5e1; margin-bottom:4px;">${escapeHtml(dateRange)} (idx ${pt.period.index})</div>
-          <div>Usage Qty: <strong>${escapeHtml(formatNumber(pt.usageQty))}</strong> ${escapeHtml(s.meta.unitOfMeasureType || '')}</div>
-          <div>Prepay Qty: ${escapeHtml(formatNumber(pt.prepayQty))}</div>
-          <div>Overage Qty: <strong>${escapeHtml(formatNumber(pt.overageQty))}</strong></div>
-          ${overageCostStr}
+          <div style="font-weight:700; color:#93c5fd;">${escapeHtml(period.label)}</div>
+          <div style="font-size:11px; color:#94a3b8; margin-bottom:4px;">${escapeHtml(dateRange)}</div>
+          ${itemRows}
         `;
         tooltip.classList.remove('hidden');
 
-        const rect = chartWrap.getBoundingClientRect();
-        const ptRect = ev.target.getBoundingClientRect();
-        const left = Math.min(rect.width - 260, Math.max(8, ptRect.left - rect.left + 12));
-        const top = Math.max(8, ptRect.top - rect.top - 12);
+        const wrapRect = chartWrap.getBoundingClientRect();
+        const cursorX = ev.clientX - wrapRect.left;
+        const cursorY = ev.clientY - wrapRect.top;
+        const left = cursorX > wrapRect.width * 0.62
+          ? Math.max(8, cursorX - tooltip.offsetWidth - 14)
+          : Math.min(wrapRect.width - tooltip.offsetWidth - 8, cursorX + 14);
+        const top = Math.max(8, Math.min(wrapRect.height - tooltip.offsetHeight - 8, cursorY - 14));
         tooltip.style.left = `${left}px`;
         tooltip.style.top = `${top}px`;
       });
 
-      circle.addEventListener('mouseleave', () => {
+      overlay.addEventListener('mouseleave', () => {
+        crosshair.setAttribute('visibility', 'hidden');
         tooltip.classList.add('hidden');
       });
-    });
+    }
+  }
+
+  function buildExportableSvgString() {
+    const svg = $('trendChartSvg');
+    const clone = svg.cloneNode(true);
+    clone.querySelectorAll('#trendCrosshair, #trendPlotOverlay').forEach((el) => el.remove());
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    clone.setAttribute('width', '920');
+    clone.setAttribute('height', '350');
+    clone.setAttribute('style', 'font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #ffffff;');
+
+    const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    bg.setAttribute('x', '0');
+    bg.setAttribute('y', '0');
+    bg.setAttribute('width', '920');
+    bg.setAttribute('height', '350');
+    bg.setAttribute('fill', '#ffffff');
+    clone.insertBefore(bg, clone.firstChild);
+
+    return new XMLSerializer().serializeToString(clone);
+  }
+
+  function exportTrendChartSvg() {
+    if (!state.trendPeriodsLoaded.length || !state.selectedItemKeys.size) return;
+    const svgStr = buildExportableSvgString();
+    downloadBlob(svgStr, 'image/svg+xml;charset=utf-8', `trustee_billing_chart_${state.selectedTrustorId}.svg`);
+  }
+
+  function exportTrendChartPng() {
+    if (!state.trendPeriodsLoaded.length || !state.selectedItemKeys.size) return;
+    const svgStr = buildExportableSvgString();
+    const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      const scale = 2;
+      const canvas = document.createElement('canvas');
+      canvas.width = 920 * scale;
+      canvas.height = 350 * scale;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      canvas.toBlob((pngBlob) => {
+        if (!pngBlob) {
+          showAlert('Impossibile generare il PNG del grafico.', 'error');
+          return;
+        }
+        const pngUrl = URL.createObjectURL(pngBlob);
+        const a = document.createElement('a');
+        a.href = pngUrl;
+        a.download = `trustee_billing_chart_${state.selectedTrustorId}.png`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(pngUrl);
+      }, 'image/png');
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      showAlert('Errore durante il rendering PNG del grafico.', 'error');
+    };
+    img.src = url;
   }
 
   function renderTrendMatrixTable(periods, series) {
@@ -1573,6 +2195,7 @@
     $('logoutBtn').addEventListener('click', doLogout);
 
     $('reloadTrustorsBtn').addEventListener('click', loadTrustors);
+    $('trustorFilterInput').addEventListener('input', populateTrustorsSelect);
 
     $('trustorSelect').addEventListener('change', () => {
       const val = $('trustorSelect').value;
@@ -1599,6 +2222,9 @@
 
     $('prevPeriodBtn').addEventListener('click', () => shiftBillingPeriod(1));
     $('nextPeriodBtn').addEventListener('click', () => shiftBillingPeriod(-1));
+    $('copyShareLinkBtn').addEventListener('click', () => {
+      copyToClipboard(window.location.href, 'Link condivisibile');
+    });
     $('viewRawJsonBtn').addEventListener('click', () => {
       if (state.overview) {
         openJsonModal(`TrusteeBillingOverview · ${state.selectedTrustorId}`, state.overview);
@@ -1612,11 +2238,29 @@
       $('toggleProductsBtn').setAttribute('aria-expanded', String(state.productsExpanded));
     });
 
+    $('toggleGroupingSummaryBtn').addEventListener('click', () => {
+      state.groupingExpanded = !state.groupingExpanded;
+      $('groupingSummaryPanel').classList.toggle('hidden', !state.groupingExpanded);
+      $('toggleGroupingSummaryBtn').textContent = state.groupingExpanded ? 'Nascondi riepilogo' : 'Mostra riepilogo';
+      $('toggleGroupingSummaryBtn').setAttribute('aria-expanded', String(state.groupingExpanded));
+    });
+
     $('selectAllVisibleCheck').addEventListener('change', (e) => {
       const checked = e.target.checked;
+      let activeUnit = getActiveSelectionUnit();
+      if (!activeUnit && checked && state.filteredUsages.length > 0) {
+        activeUnit = getItemUnitLabel(state.filteredUsages[0]);
+      }
+
+      let skipped = 0;
       state.filteredUsages.forEach((item) => {
         const key = getUsageItemKey(item);
         if (!key) return;
+        const unit = getItemUnitLabel(item);
+        if (activeUnit && unit !== activeUnit) {
+          if (checked) skipped += 1;
+          return;
+        }
         if (checked) {
           state.selectedItemKeys.add(key);
           state.selectedItemsMeta.set(key, {
@@ -1628,15 +2272,23 @@
         } else {
           state.selectedItemKeys.delete(key);
           state.selectedItemsMeta.delete(key);
+          state.hiddenTrendSeriesKeys.delete(key);
         }
       });
+
+      if (checked && skipped > 0) {
+        showAlert(`Selezionati solo gli item con unità "${activeUnit}" (${skipped} esclusi perché di unità diversa).`, 'info');
+      }
       updateSelectedItemsUI();
       renderUsageTable(state.filteredUsages);
     });
 
+    $('saveItemPresetBtn').addEventListener('click', saveCurrentItemPreset);
+
     $('clearSelectedItemsBtn').addEventListener('click', () => {
       state.selectedItemKeys.clear();
       state.selectedItemsMeta.clear();
+      state.hiddenTrendSeriesKeys.clear();
       updateSelectedItemsUI();
       renderUsageTable(state.filteredUsages);
     });
@@ -1653,13 +2305,19 @@
 
     $('loadTrendBtn').addEventListener('click', loadAndRenderTrend);
     $('exportTrendCsvBtn').addEventListener('click', exportTrendCsv);
+    $('trendMetricSelect').addEventListener('change', renderTrendVisuals);
+    $('trendScaleSelect').addEventListener('change', renderTrendVisuals);
     $('showPrepayInChartCheck').addEventListener('change', renderTrendVisuals);
+    $('showOverageAreaCheck').addEventListener('change', renderTrendVisuals);
+    $('exportChartSvgBtn').addEventListener('click', exportTrendChartSvg);
+    $('exportChartPngBtn').addEventListener('click', exportTrendChartPng);
 
     $('filterTextInput').addEventListener('input', applyUsageFiltersAndRender);
     $('filterGroupSelect').addEventListener('change', applyUsageFiltersAndRender);
     $('filterUnitSelect').addEventListener('change', applyUsageFiltersAndRender);
     $('filterOnlyActiveCheck').addEventListener('change', applyUsageFiltersAndRender);
     $('filterOnlyOverageCheck').addEventListener('change', applyUsageFiltersAndRender);
+    $('showRunRateCheck').addEventListener('change', applyUsageFiltersAndRender);
 
     document.querySelectorAll('.usage-table th.sortable').forEach((th) => {
       th.addEventListener('click', () => {

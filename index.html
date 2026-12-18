@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://*.mypurecloud.ie https://*.mypurecloud.de https://*.mypurecloud.com https://*.pure.cloud; connect-src 'self' https://*.mypurecloud.ie https://*.mypurecloud.de https://*.mypurecloud.com https://*.pure.cloud; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' https://*.mypurecloud.ie https://*.mypurecloud.de https://*.mypurecloud.com https://*.pure.cloud;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; script-src 'self' 'unsafe-inline' https://*.mypurecloud.ie https://*.mypurecloud.de https://*.mypurecloud.com https://*.pure.cloud; connect-src 'self' https://*.mypurecloud.ie https://*.mypurecloud.de https://*.mypurecloud.com https://*.pure.cloud; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' https://*.mypurecloud.ie https://*.mypurecloud.de https://*.mypurecloud.com https://*.pure.cloud;" />
   <title>Genesys Cloud Trustee Billing Explorer</title>
-  <link type="text/css" rel="stylesheet" href="./shared/gc-theme.css?v=20261218-3" />
-  <link type="text/css" rel="stylesheet" href="./style.css?v=20261218-3" />
-  <script src="./shared/gc-auth.js?v=20261218-3"></script>
+  <link type="text/css" rel="stylesheet" href="./shared/gc-theme.css?v=20261218-4" />
+  <link type="text/css" rel="stylesheet" href="./style.css?v=20261218-4" />
+  <script src="./shared/gc-auth.js?v=20261218-4"></script>
 </head>
 <body>
   <!-- Header / Topbar (coerente con Genesys Cloud Demo Suite) -->
@@ -193,6 +193,13 @@
         <form id="billingQueryForm" class="query-form-grid">
           <div class="form-group">
             <label class="form-label" for="trustorSelect">Organizzazioni Trustor (da API)</label>
+            <input
+              type="text"
+              id="trustorFilterInput"
+              class="form-input trustor-filter-input"
+              placeholder="Filtra trustor per nome o ID..."
+              autocomplete="off"
+            />
             <select id="trustorSelect" class="form-select">
               <option value="">Caricamento trustor...</option>
             </select>
@@ -247,6 +254,11 @@
             Seleziona un'organizzazione dall'elenco oppure incolla direttamente il GUID <code>trustorOrgId</code>. Endpoint chiamato: <code>GET /api/v2/billing/trusteebillingoverview/{trustorOrgId}</code>.
           </span>
         </div>
+
+        <div id="recentTrustorsWrap" class="recent-wrap hidden">
+          <span class="recent-label">Recenti:</span>
+          <div id="recentTrustorsList" class="recent-chips"></div>
+        </div>
       </section>
 
       <!-- STEP 2: Riepilogo Contratto, Periodo & KPI -->
@@ -263,6 +275,9 @@
             </button>
             <button type="button" id="nextPeriodBtn" class="gc-btn gc-btn-secondary btn-sm" title="Periodo successivo (billingPeriodIndex - 1)">
               Periodo Succ. &rarr;
+            </button>
+            <button type="button" id="copyShareLinkBtn" class="gc-btn gc-btn-secondary btn-sm" title="Copia URL diretto a questo Trustor e periodo">
+              Copia Link
             </button>
             <button type="button" id="viewRawJsonBtn" class="gc-btn gc-btn-secondary btn-sm">
               Vedi JSON Raw
@@ -317,6 +332,35 @@
             <strong class="kpi-value" id="kpiTotalOverageCost">—</strong>
           </div>
         </div>
+
+        <!-- Riepilogo Overage € per Grouping -->
+        <div id="groupingSummaryWrap" class="products-wrap hidden" style="margin-top: 16px; margin-bottom: 0;">
+          <div class="products-header">
+            <div class="products-label">
+              Riepilogo Costi Overage per <code>grouping</code>
+              <span class="products-count-badge" id="groupingSummaryCount">0</span>
+            </div>
+            <button type="button" id="toggleGroupingSummaryBtn" class="gc-btn gc-btn-secondary btn-xs" aria-expanded="false">
+              Mostra riepilogo
+            </button>
+          </div>
+          <div id="groupingSummaryPanel" class="grouping-summary-panel hidden">
+            <div class="table-wrap" style="margin-top: 10px;">
+              <table class="usage-table grouping-table">
+                <thead>
+                  <tr>
+                    <th>Grouping</th>
+                    <th class="num-col">Voci Totali</th>
+                    <th class="num-col">Con Consumo</th>
+                    <th class="num-col">In Overage</th>
+                    <th class="num-col">Subtotale Overage &euro;</th>
+                  </tr>
+                </thead>
+                <tbody id="groupingSummaryBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- STEP 3: Tabella Dettaglio Usages & Export -->
@@ -357,6 +401,11 @@
               <input type="checkbox" id="filterOnlyOverageCheck" />
               <span>Solo overage &gt; 0</span>
             </label>
+            <label class="checkbox-inline" id="runRateToggleWrap">
+              <input type="checkbox" id="showRunRateCheck" />
+              <span>Stima fine mese (Run-Rate)</span>
+            </label>
+            <span id="runRateInfoBadge" class="runrate-badge hidden"></span>
           </div>
         </div>
 
@@ -364,12 +413,19 @@
         <div id="usageSelectionBar" class="selection-bar">
           <div class="selection-bar-info">
             <strong id="selectedItemsCount">0 item selezionati</strong>
-            <span class="helper-text">Seleziona uno o più item dalla tabella per confrontarne la Usage Qty su più periodi</span>
+            <span id="selectedUnitBadge" class="unit-chip hidden"></span>
+            <span class="helper-text" id="selectionRuleHint">Seleziona item omogenei (stessa unità) per confrontarne l'andamento nel tempo</span>
           </div>
           <div class="selection-bar-actions">
+            <button type="button" id="saveItemPresetBtn" class="gc-btn gc-btn-secondary btn-xs" disabled>Salva preferiti</button>
             <button type="button" id="clearSelectedItemsBtn" class="gc-btn gc-btn-secondary btn-xs" disabled>Deseleziona tutti</button>
             <button type="button" id="goToTrendBtn" class="gc-btn gc-btn-primary btn-xs" disabled>Analizza Trend nel Tempo &darr;</button>
           </div>
+        </div>
+
+        <div id="savedPresetsWrap" class="recent-wrap hidden" style="margin-bottom: 12px;">
+          <span class="recent-label">Preferiti salvati:</span>
+          <div id="savedPresetsList" class="recent-chips"></div>
         </div>
 
         <!-- Tabella Usages -->
@@ -378,7 +434,7 @@
             <thead>
               <tr>
                 <th class="check-col">
-                  <input type="checkbox" id="selectAllVisibleCheck" title="Seleziona / deseleziona tutte le voci visibili" aria-label="Seleziona tutte le voci visibili" />
+                  <input type="checkbox" id="selectAllVisibleCheck" title="Seleziona / deseleziona voci visibili compatibili" aria-label="Seleziona voci visibili compatibili" />
                 </th>
                 <th class="sortable" data-sort="name">Prodotto / Nome</th>
                 <th class="sortable" data-sort="partNumber">Part Number</th>
@@ -388,6 +444,7 @@
                 <th class="sortable num-col" data-sort="usageQuantity">Usage Qty</th>
                 <th class="sortable num-col" data-sort="overageQuantity">Overage Qty</th>
                 <th class="sortable num-col" data-sort="overageCost">Overage &euro;</th>
+                <th class="num-col hidden" id="runRateColHeader">Stima Fine Mese</th>
                 <th class="num-col">Prezzi / Extra</th>
                 <th style="width: 82px; text-align: right;">Azioni</th>
               </tr>
@@ -451,18 +508,44 @@
 
         <!-- Visualizzazione Grafica -->
         <div id="trendChartSection" class="trend-chart-section hidden">
-          <div class="trend-sub-header">
+          <div class="trend-chart-toolbar">
             <div class="trend-chart-title-group">
-              <h4>Andamento Grafico Usage Qty &amp; Prepay Qty</h4>
-              <label class="checkbox-inline">
+              <h4>Andamento Grafico nel Tempo</h4>
+              <label class="inline-select-label">
+                <span>Metrica:</span>
+                <select id="trendMetricSelect" class="form-select form-select-sm">
+                  <option value="usage_prepay" selected>Usage Qty (+ Prepay)</option>
+                  <option value="overage_qty">Overage Qty</option>
+                  <option value="overage_cost">Overage &euro;</option>
+                </select>
+              </label>
+              <label class="inline-select-label">
+                <span>Scala:</span>
+                <select id="trendScaleSelect" class="form-select form-select-sm">
+                  <option value="absolute" selected>Assoluta</option>
+                  <option value="base100">Base 100 (Var. %)</option>
+                </select>
+              </label>
+              <label class="checkbox-inline" id="prepayToggleWrap">
                 <input type="checkbox" id="showPrepayInChartCheck" checked />
-                <span>Mostra linea Prepay Qty (tratteggiata)</span>
+                <span>Linea Prepay</span>
+              </label>
+              <label class="checkbox-inline" id="overageAreaToggleWrap">
+                <input type="checkbox" id="showOverageAreaCheck" checked />
+                <span>Area Overage</span>
               </label>
             </div>
+            <div class="trend-chart-export-btns">
+              <button type="button" id="exportChartSvgBtn" class="gc-btn gc-btn-secondary btn-xs">Scarica SVG</button>
+              <button type="button" id="exportChartPngBtn" class="gc-btn gc-btn-secondary btn-xs">Scarica PNG</button>
+            </div>
+          </div>
+          <div class="trend-legend-row">
             <div id="trendLegend" class="trend-legend"></div>
+            <span class="helper-text">Clicca su un item in legenda per mostrarlo/nasconderlo</span>
           </div>
           <div id="trendChartWrap" class="trend-chart-wrap">
-            <svg id="trendChartSvg" class="trend-chart-svg" viewBox="0 0 920 340" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Grafico andamento Usage Qty e Prepay Qty nel tempo"></svg>
+            <svg id="trendChartSvg" class="trend-chart-svg" viewBox="0 0 920 350" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Grafico andamento consumi nel tempo"></svg>
             <div id="trendTooltip" class="trend-tooltip hidden"></div>
           </div>
         </div>
@@ -501,6 +584,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=20261218-3"></script>
+  <script src="./app.js?v=20261218-4"></script>
 </body>
 </html>
