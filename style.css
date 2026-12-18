@@ -1263,6 +1263,17 @@ code {
   display: block;
 }
 
+.trend-echarts-box {
+  width: 100%;
+  height: 410px;
+}
+
+@media (max-width: 640px) {
+  .trend-echarts-box {
+    height: 340px;
+  }
+}
+
 .trend-tooltip {
   position: absolute;
   pointer-events: none;

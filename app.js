@@ -46,6 +46,9 @@
     periodCache: new Map(),       // `${trustorOrgId}::${index}` -> { index, overview, startRaw, endRaw, label }
     trendPeriodsLoaded: [],       // [{ index, overview, startRaw, endRaw, label }]
     trendLoading: false,
+    echartsInstance: null,
+    echartsTheme: null,
+    lastEChartsOption: null,
     modalJsonPayload: null
   };
 
@@ -272,6 +275,12 @@
     state.hiddenTrendSeriesKeys.clear();
     state.periodCache.clear();
     state.trendPeriodsLoaded = [];
+    if (state.echartsInstance) {
+      state.echartsInstance.dispose();
+      state.echartsInstance = null;
+      state.echartsTheme = null;
+    }
+    state.lastEChartsOption = null;
     $('step2Card').classList.add('hidden');
     $('step3Card').classList.add('hidden');
     $('trendCard').classList.add('hidden');
@@ -1553,15 +1562,17 @@
     $('exportTrendCsvBtn').disabled = !hasData;
 
     if (!hasData) {
-      $('trendChartSvg').innerHTML = '';
-      $('trendLegend').innerHTML = '';
+      if (state.echartsInstance) {
+        state.echartsInstance.clear();
+      }
+      state.lastEChartsOption = null;
       $('trendTableHead').innerHTML = '';
       $('trendTableBody').innerHTML = '';
       return;
     }
 
     const { series } = buildTrendSeries();
-    renderTrendChartSvg(periods, series);
+    renderTrendChartECharts(periods, series);
     renderTrendMatrixTable(periods, series);
   }
 
@@ -1579,8 +1590,8 @@
     return null;
   }
 
-  function buildOverageAreaPaths(points, xForIndex, yForVal) {
-    const paths = [];
+  function computeOverageDataSegments(points) {
+    const segments = [];
     for (let i = 0; i < points.length - 1; i += 1) {
       const a = points[i];
       const b = points[i + 1];
@@ -1595,99 +1606,61 @@
       const over1 = u1 > p1;
       if (!over0 && !over1) continue;
 
-      const x0 = xForIndex(i);
-      const x1 = xForIndex(i + 1);
-
       if (over0 && over1) {
-        paths.push(
-          `M ${x0.toFixed(1)} ${yForVal(u0).toFixed(1)} ` +
-          `L ${x1.toFixed(1)} ${yForVal(u1).toFixed(1)} ` +
-          `L ${x1.toFixed(1)} ${yForVal(p1).toFixed(1)} ` +
-          `L ${x0.toFixed(1)} ${yForVal(p0).toFixed(1)} Z`
-        );
+        segments.push([[i, u0], [i + 1, u1], [i + 1, p1], [i, p0]]);
       } else {
         const denom = (u1 - u0) - (p1 - p0);
         if (Math.abs(denom) < 1e-9) continue;
         const t = Math.max(0, Math.min(1, (p0 - u0) / denom));
-        const xc = x0 + t * (x1 - x0);
+        const xc = i + t;
         const vc = u0 + t * (u1 - u0);
-        const yc = yForVal(vc);
-
         if (over0) {
-          paths.push(
-            `M ${x0.toFixed(1)} ${yForVal(u0).toFixed(1)} ` +
-            `L ${xc.toFixed(1)} ${yc.toFixed(1)} ` +
-            `L ${x0.toFixed(1)} ${yForVal(p0).toFixed(1)} Z`
-          );
+          segments.push([[i, u0], [xc, vc], [i, p0]]);
         } else {
-          paths.push(
-            `M ${xc.toFixed(1)} ${yc.toFixed(1)} ` +
-            `L ${x1.toFixed(1)} ${yForVal(u1).toFixed(1)} ` +
-            `L ${x1.toFixed(1)} ${yForVal(p1).toFixed(1)} Z`
-          );
+          segments.push([[xc, vc], [i + 1, u1], [i + 1, p1]]);
         }
       }
     }
-    return paths;
+    return segments;
   }
 
-  function renderTrendChartSvg(periods, series) {
-    const svg = $('trendChartSvg');
-    const legend = $('trendLegend');
-    const tooltip = $('trendTooltip');
+  function buildSeriesDisplayLabels(series) {
+    const counts = new Map();
+    series.forEach((s) => {
+      const base = s.meta.name;
+      counts.set(base, (counts.get(base) || 0) + 1);
+    });
+    return series.map((s) => {
+      const dup = (counts.get(s.meta.name) || 0) > 1;
+      return dup && s.meta.partNumber ? `${s.meta.name} (${s.meta.partNumber})` : s.meta.name;
+    });
+  }
+
+  function buildTrendEChartsOption(periods, series) {
+    const chartType = $('trendChartTypeSelect').value;
     const metric = $('trendMetricSelect').value;
     const scale = $('trendScaleSelect').value;
     const isUsageMetric = metric === 'usage_prepay';
     const isAbsolute = scale === 'absolute';
 
     $('prepayToggleWrap').classList.toggle('hidden', !isUsageMetric || !isAbsolute);
-    $('overageAreaToggleWrap').classList.toggle('hidden', !isUsageMetric || !isAbsolute);
+    $('overageAreaToggleWrap').classList.toggle('hidden', !isUsageMetric || !isAbsolute || chartType !== 'line');
 
     const showPrepay = isUsageMetric && isAbsolute && $('showPrepayInChartCheck').checked;
-    const showOverageArea = showPrepay && $('showOverageAreaCheck').checked;
-    tooltip.classList.add('hidden');
+    const showOverageArea = showPrepay && chartType === 'line' && $('showOverageAreaCheck').checked;
 
-    // Legenda cliccabile
-    legend.innerHTML = '';
-    series.forEach((s) => {
-      const isHidden = state.hiddenTrendSeriesKeys.has(s.meta.key);
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.className = `trend-legend-item is-clickable${isHidden ? ' is-hidden' : ''}`;
-      item.title = isHidden ? 'Clicca per mostrare nel grafico' : 'Clicca per nascondere dal grafico';
-      item.innerHTML = `
-        <span class="trend-chip-dot" style="background: ${s.color};"></span>
-        <span>${escapeHtml(s.meta.name)}${s.meta.unitOfMeasureType ? ` [${escapeHtml(s.meta.unitOfMeasureType)}]` : ''}</span>
-      `;
-      item.addEventListener('click', () => {
-        if (state.hiddenTrendSeriesKeys.has(s.meta.key)) {
-          state.hiddenTrendSeriesKeys.delete(s.meta.key);
-        } else {
-          state.hiddenTrendSeriesKeys.add(s.meta.key);
-        }
-        renderTrendChartSvg(periods, series);
-      });
-      legend.appendChild(item);
+    const dark = isDarkTheme();
+    const textMuted = dark ? '#94a3b8' : '#6b7280';
+    const axisLabelColor = dark ? '#cbd5e1' : '#475569';
+    const gridColor = dark ? '#1e293b' : '#e5e7eb';
+    const axisLineColor = dark ? '#334155' : '#cbd5e1';
+    const currencySample = periods.find((p) => p.overview?.currency)?.overview?.currency;
+
+    const labels = buildSeriesDisplayLabels(series);
+    const legendSelected = {};
+    series.forEach((s, idx) => {
+      legendSelected[labels[idx]] = !state.hiddenTrendSeriesKeys.has(s.meta.key);
     });
-    if (showPrepay) {
-      const prepayNote = document.createElement('span');
-      prepayNote.className = 'helper-text';
-      prepayNote.textContent = showOverageArea
-        ? '(Continua = Usage · Tratteggiata = Prepay · Rosso = Overage)'
-        : '(Continua = Usage · Tratteggiata = Prepay)';
-      legend.appendChild(prepayNote);
-    }
-
-    const visibleSeries = series.filter((s) => !state.hiddenTrendSeriesKeys.has(s.meta.key));
-
-    const W = 920;
-    const H = 350;
-    const padL = 82;
-    const padR = 28;
-    const padT = 24;
-    const padB = 58;
-    const plotW = W - padL - padR;
-    const plotH = H - padT - padB;
 
     const rawMetricVal = (pt) => {
       if (!pt.found) return null;
@@ -1696,301 +1669,333 @@
       return pt.usageQty;
     };
 
-    const seriesPlotData = visibleSeries.map((s) => {
+    const echartsSeries = [];
+    const overagePolygons = [];
+
+    series.forEach((s, idx) => {
+      const label = labels[idx];
       const base = !isAbsolute ? getChartBaseValue(s, metric) : null;
-      const plotVals = s.points.map((pt) => {
+      const isVisible = !state.hiddenTrendSeriesKeys.has(s.meta.key);
+
+      const mainData = s.points.map((pt) => {
         const raw = rawMetricVal(pt);
         if (raw === null) return null;
         if (isAbsolute) return raw;
         if (!base) return 0;
-        return (raw / base) * 100;
+        return Math.round((raw / base) * 1000) / 10;
       });
-      return { s, plotVals, base };
+
+      const primarySeries = {
+        name: label,
+        type: chartType,
+        data: mainData,
+        color: s.color,
+        smooth: false,
+        symbol: 'circle',
+        symbolSize: 8,
+        barMaxWidth: 34,
+        itemStyle: {
+          color: (params) => {
+            const pt = s.points[params.dataIndex];
+            if (chartType === 'line' && pt?.overageQty > 0) return '#dc2626';
+            return s.color;
+          },
+          borderColor: (params) => {
+            const pt = s.points[params.dataIndex];
+            if (pt?.overageQty > 0) return '#dc2626';
+            return dark ? '#0f172a' : '#ffffff';
+          },
+          borderWidth: chartType === 'line' ? 2 : 0
+        },
+        lineStyle: { width: 2.5, color: s.color },
+        emphasis: { focus: 'series' },
+        z: 3
+      };
+
+      if (!isAbsolute && idx === 0) {
+        primarySeries.markLine = {
+          silent: true,
+          symbol: 'none',
+          lineStyle: { color: textMuted, type: 'dashed', width: 1 },
+          label: { formatter: 'Base 100', color: textMuted, fontSize: 11 },
+          data: [{ yAxis: 100 }]
+        };
+      }
+
+      echartsSeries.push(primarySeries);
+
+      if (showPrepay) {
+        echartsSeries.push({
+          name: `${label} · Prepay`,
+          type: chartType,
+          data: isVisible ? s.points.map((pt) => (pt.found ? pt.prepayQty : null)) : [],
+          color: s.color,
+          symbol: 'rect',
+          symbolSize: 8,
+          barMaxWidth: 28,
+          itemStyle: {
+            color: chartType === 'bar' ? 'transparent' : (dark ? '#0f172a' : '#ffffff'),
+            borderColor: s.color,
+            borderWidth: 1.8,
+            borderType: chartType === 'bar' ? 'dashed' : 'solid',
+            opacity: 0.85
+          },
+          lineStyle: { width: 2, type: 'dashed', color: s.color, opacity: 0.85 },
+          z: 2
+        });
+      }
+
+      if (showOverageArea && isVisible) {
+        computeOverageDataSegments(s.points).forEach((poly) => {
+          overagePolygons.push(poly);
+        });
+      }
     });
 
-    let maxVal = 0;
-    seriesPlotData.forEach(({ s, plotVals }) => {
-      plotVals.forEach((v, idx) => {
-        if (v !== null && v > maxVal) maxVal = v;
-        if (showPrepay && s.points[idx].found && s.points[idx].prepayQty > maxVal) {
-          maxVal = s.points[idx].prepayQty;
+    if (showOverageArea && overagePolygons.length > 0) {
+      echartsSeries.push({
+        name: '__overage_area__',
+        type: 'custom',
+        silent: true,
+        clip: true,
+        z: 1,
+        data: [0],
+        renderItem: (params, api) => ({
+          type: 'group',
+          children: overagePolygons.map((poly) => ({
+            type: 'polygon',
+            shape: {
+              points: poly.map((coord) => api.coord(coord))
+            },
+            style: {
+              fill: 'rgba(239, 68, 68, 0.18)'
+            }
+          }))
+        })
+      });
+    }
+
+    const hintParts = ['Clicca una voce in legenda per mostrarla/nasconderla', 'Usa rotella o trascina per zoom'];
+    if (showPrepay) {
+      hintParts.push(showOverageArea ? 'Linea tratteggiata = Prepay · Rosso = Area Overage' : 'Linea tratteggiata = Prepay');
+    }
+    $('trendChartHint').textContent = hintParts.join(' · ');
+
+    const hasSlider = periods.length > 6;
+
+    return {
+      backgroundColor: 'transparent',
+      animationDuration: 300,
+      color: TREND_COLORS,
+      legend: {
+        type: 'scroll',
+        top: 4,
+        left: 8,
+        right: 8,
+        data: labels,
+        selected: legendSelected,
+        textStyle: { color: axisLabelColor, fontSize: 12, fontWeight: 600 },
+        pageTextStyle: { color: textMuted }
+      },
+      grid: {
+        top: 46,
+        left: 16,
+        right: 20,
+        bottom: hasSlider ? 48 : 18,
+        containLabel: true
+      },
+      tooltip: {
+        trigger: 'axis',
+        confine: true,
+        backgroundColor: dark ? 'rgba(15, 23, 42, 0.96)' : 'rgba(15, 23, 42, 0.94)',
+        borderColor: dark ? '#334155' : '#1e293b',
+        textStyle: { color: '#f8fafc', fontSize: 12 },
+        axisPointer: {
+          type: chartType === 'bar' ? 'shadow' : 'line',
+          lineStyle: { color: '#64748b', type: 'dashed' }
+        },
+        formatter: (params) => {
+          const list = Array.isArray(params) ? params : [params];
+          if (!list.length) return '';
+          const pIdx = list[0].dataIndex;
+          const period = periods[pIdx];
+          if (!period) return '';
+          const dateRange = (period.startRaw || period.endRaw)
+            ? `${formatDateOnly(period.startRaw)} → ${formatDateOnly(period.endRaw)}`
+            : period.label;
+
+          const rowsHtml = series.map((s, idx) => {
+            if (state.hiddenTrendSeriesKeys.has(s.meta.key)) return '';
+            const pt = s.points[pIdx];
+            const label = labels[idx];
+            if (!pt || !pt.found) {
+              return `
+                <div style="margin-top:4px; opacity:0.65;">
+                  <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${s.color};margin-right:6px;"></span>
+                  ${escapeHtml(label)}: —
+                </div>
+              `;
+            }
+            let detailLine = '';
+            if (!isAbsolute) {
+              const base = getChartBaseValue(s, metric);
+              const raw = rawMetricVal(pt);
+              const idxVal = base && raw !== null ? Math.round((raw / base) * 1000) / 10 : 0;
+              detailLine = `Indice: <strong>${escapeHtml(formatNumber(idxVal))}</strong>`;
+            } else if (metric === 'overage_qty') {
+              detailLine = `Overage Qty: <strong>${escapeHtml(formatNumber(pt.overageQty))}</strong>`;
+            } else if (metric === 'overage_cost') {
+              detailLine = `Overage &euro;: <strong>${escapeHtml(pt.overageCost !== null ? formatCurrency(pt.overageCost, pt.currency) : '—')}</strong>`;
+            } else {
+              const ovBadge = pt.overageQty > 0 ? ` · <span style="color:#fca5a5;">OV ${escapeHtml(formatNumber(pt.overageQty))}</span>` : '';
+              const costBit = (pt.overageCost !== null && pt.overageCost > 0) ? ` (${escapeHtml(formatCurrency(pt.overageCost, pt.currency))})` : '';
+              detailLine = `Usage: <strong>${escapeHtml(formatNumber(pt.usageQty))}</strong> · Prepay: ${escapeHtml(formatNumber(pt.prepayQty))}${ovBadge}${costBit}`;
+            }
+            return `
+              <div style="margin-top:6px;">
+                <div style="font-weight:700; color:#e2e8f0;">
+                  <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${s.color};margin-right:6px;"></span>
+                  ${escapeHtml(label)}
+                </div>
+                <div style="padding-left:14px; color:#cbd5e1;">${detailLine}</div>
+              </div>
+            `;
+          }).filter(Boolean).join('');
+
+          return `
+            <div style="font-weight:700; color:#93c5fd;">${escapeHtml(period.label)}</div>
+            <div style="font-size:11px; color:#94a3b8; margin-bottom:4px;">${escapeHtml(dateRange)}</div>
+            ${rowsHtml}
+          `;
         }
-      });
-    });
-    if (maxVal <= 0) maxVal = isAbsolute ? 1 : 100;
-    const yMax = maxVal * 1.12;
-
-    const xForIndex = (i) => {
-      if (periods.length === 1) return padL + plotW / 2;
-      return padL + (i / (periods.length - 1)) * plotW;
+      },
+      xAxis: {
+        type: 'category',
+        data: periods.map((p) => p.label),
+        boundaryGap: chartType === 'bar',
+        axisLine: { lineStyle: { color: axisLineColor } },
+        axisTick: { lineStyle: { color: axisLineColor } },
+        axisLabel: { color: axisLabelColor, fontSize: 11 }
+      },
+      yAxis: {
+        type: 'value',
+        splitLine: { lineStyle: { color: gridColor } },
+        axisLabel: {
+          color: textMuted,
+          fontSize: 11,
+          formatter: (val) => {
+            const rounded = Math.round(val * 100) / 100;
+            if (!isAbsolute) return formatNumber(rounded);
+            if (metric === 'overage_cost') return formatCurrency(rounded, currencySample);
+            return formatNumber(rounded);
+          }
+        }
+      },
+      dataZoom: [
+        { type: 'inside', xAxisIndex: 0 },
+        ...(hasSlider ? [{
+          type: 'slider',
+          xAxisIndex: 0,
+          height: 18,
+          bottom: 8,
+          borderColor: axisLineColor,
+          textStyle: { color: textMuted }
+        }] : [])
+      ],
+      series: echartsSeries
     };
-    const yForVal = (v) => padT + plotH - (v / yMax) * plotH;
+  }
 
-    const currencySample = periods.find((p) => p.overview?.currency)?.overview?.currency;
-    const formatYTick = (val) => {
-      const rounded = Math.round(val * 100) / 100;
-      if (!isAbsolute) return `${formatNumber(rounded)}`;
-      if (metric === 'overage_cost') return formatCurrency(rounded, currencySample);
-      return formatNumber(rounded);
-    };
-
-    const dark = isDarkTheme();
-    const gridColor = dark ? '#1e293b' : '#e5e7eb';
-    const axisColor = dark ? '#475569' : '#cbd5e1';
-    const tickYColor = dark ? '#94a3b8' : '#6b7280';
-    const tickXColor = dark ? '#cbd5e1' : '#475569';
-    const tickMarkColor = dark ? '#64748b' : '#94a3b8';
-    const ringNormalColor = dark ? '#0f172a' : '#ffffff';
-
-    const parts = [];
-
-    // Griglia orizzontale & tick Y (5 livelli)
-    const tickCount = 5;
-    for (let t = 0; t <= tickCount; t += 1) {
-      const val = (yMax / tickCount) * t;
-      const y = yForVal(val).toFixed(1);
-      parts.push(`<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="${gridColor}" stroke-width="1" />`);
-      parts.push(`<text x="${padL - 10}" y="${Number(y) + 4}" text-anchor="end" font-size="11" fill="${tickYColor}">${escapeHtml(formatYTick(val))}</text>`);
-    }
-
-    if (!isAbsolute && 100 <= yMax) {
-      const y100 = yForVal(100).toFixed(1);
-      parts.push(`<line x1="${padL}" y1="${y100}" x2="${W - padR}" y2="${y100}" stroke="${tickMarkColor}" stroke-width="1" stroke-dasharray="4 4" />`);
-    }
-
-    // Assi principali
-    parts.push(`<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="${axisColor}" stroke-width="1.2" />`);
-    parts.push(`<line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="${axisColor}" stroke-width="1.2" />`);
-
-    // Etichette asse X
-    periods.forEach((p, idx) => {
-      const x = xForIndex(idx).toFixed(1);
-      parts.push(`<line x1="${x}" y1="${padT + plotH}" x2="${x}" y2="${padT + plotH + 5}" stroke="${tickMarkColor}" stroke-width="1" />`);
-      parts.push(`<text x="${x}" y="${padT + plotH + 22}" text-anchor="middle" font-size="11" fill="${tickXColor}">${escapeHtml(p.label)}</text>`);
-    });
-
-    if (visibleSeries.length === 0) {
-      parts.push(`<text x="${padL + plotW / 2}" y="${padT + plotH / 2}" text-anchor="middle" font-size="13" fill="${tickYColor}">Tutte le serie sono nascoste: clicca un item in legenda per mostrarlo.</text>`);
-      svg.innerHTML = parts.join('');
+  function renderTrendChartECharts(periods, series) {
+    const container = $('trendChartContainer');
+    if (!window.echarts) {
+      container.innerHTML = '<div class="empty-state">Libreria Apache ECharts non caricata.</div>';
       return;
     }
 
-    // Area di overage (solo in Usage + Prepay assoluto)
-    if (showOverageArea) {
-      seriesPlotData.forEach(({ s }) => {
-        const areaPaths = buildOverageAreaPaths(s.points, xForIndex, yForVal);
-        areaPaths.forEach((d) => {
-          parts.push(`<path d="${d}" fill="#ef4444" fill-opacity="0.16" />`);
+    const targetTheme = isDarkTheme() ? 'dark' : null;
+    if (state.echartsInstance && state.echartsTheme !== targetTheme) {
+      state.echartsInstance.dispose();
+      state.echartsInstance = null;
+    }
+
+    if (!state.echartsInstance) {
+      state.echartsInstance = window.echarts.init(container, targetTheme, { renderer: 'canvas' });
+      state.echartsTheme = targetTheme;
+
+      state.echartsInstance.on('legendselectchanged', (ev) => {
+        const labels = buildSeriesDisplayLabels(state._lastTrendSeries || []);
+        (state._lastTrendSeries || []).forEach((s, idx) => {
+          const label = labels[idx];
+          if (Object.prototype.hasOwnProperty.call(ev.selected, label)) {
+            if (ev.selected[label]) state.hiddenTrendSeriesKeys.delete(s.meta.key);
+            else state.hiddenTrendSeriesKeys.add(s.meta.key);
+          }
         });
+        if (state._lastTrendPeriods && state._lastTrendSeries) {
+          const nextOpt = buildTrendEChartsOption(state._lastTrendPeriods, state._lastTrendSeries);
+          state.lastEChartsOption = nextOpt;
+          state.echartsInstance.setOption(nextOpt, true);
+        }
       });
     }
 
-    // Linee e marker
-    seriesPlotData.forEach(({ s, plotVals }) => {
-      let dPath = '';
-      plotVals.forEach((val, pIdx) => {
-        if (val === null) return;
-        const x = xForIndex(pIdx).toFixed(1);
-        const y = yForVal(val).toFixed(1);
-        const prevFound = pIdx > 0 && plotVals[pIdx - 1] !== null;
-        dPath += `${prevFound ? 'L' : 'M'} ${x} ${y} `;
-      });
-      if (dPath.trim()) {
-        parts.push(`<path d="${dPath.trim()}" fill="none" stroke="${s.color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" />`);
-      }
+    state._lastTrendPeriods = periods;
+    state._lastTrendSeries = series;
 
-      if (showPrepay) {
-        let pPath = '';
-        s.points.forEach((pt, pIdx) => {
-          if (!pt.found) return;
-          const x = xForIndex(pIdx).toFixed(1);
-          const y = yForVal(pt.prepayQty).toFixed(1);
-          const prevFound = pIdx > 0 && s.points[pIdx - 1].found;
-          pPath += `${prevFound ? 'L' : 'M'} ${x} ${y} `;
-        });
-        if (pPath.trim()) {
-          parts.push(`<path d="${pPath.trim()}" fill="none" stroke="${s.color}" stroke-width="2" stroke-dasharray="6 4" stroke-opacity="0.85" stroke-linejoin="round" stroke-linecap="round" />`);
-        }
-      }
-
-      plotVals.forEach((val, pIdx) => {
-        if (val === null) return;
-        const pt = s.points[pIdx];
-        const cx = xForIndex(pIdx).toFixed(1);
-        const cy = yForVal(val).toFixed(1);
-        const ringColor = pt.overageQty > 0 ? '#dc2626' : ringNormalColor;
-        parts.push(
-          `<circle cx="${cx}" cy="${cy}" r="4.5" fill="${s.color}" stroke="${ringColor}" stroke-width="2" />`
-        );
-        if (showPrepay) {
-          const px = xForIndex(pIdx).toFixed(1);
-          const py = yForVal(pt.prepayQty).toFixed(1);
-          parts.push(
-            `<rect x="${Number(px) - 5.5}" y="${Number(py) - 5.5}" width="11" height="11" rx="2" fill="none" stroke="${s.color}" stroke-width="1.8" />`
-          );
-        }
-      });
-    });
-
-    // Crosshair verticale + overlay interattivo multi-serie
-    parts.push(`<line id="trendCrosshair" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="#64748b" stroke-width="1.2" stroke-dasharray="4 3" visibility="hidden" />`);
-    parts.push(`<rect id="trendPlotOverlay" x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="transparent" style="cursor:crosshair;" />`);
-
-    svg.innerHTML = parts.join('');
-
-    const chartWrap = $('trendChartWrap');
-    const crosshair = svg.querySelector('#trendCrosshair');
-    const overlay = svg.querySelector('#trendPlotOverlay');
-
-    if (overlay && crosshair) {
-      overlay.addEventListener('mousemove', (ev) => {
-        const svgRect = svg.getBoundingClientRect();
-        if (!svgRect.width) return;
-        const relX = ((ev.clientX - svgRect.left) / svgRect.width) * W;
-
-        let nearestIdx = 0;
-        let bestDist = Infinity;
-        for (let i = 0; i < periods.length; i += 1) {
-          const dist = Math.abs(xForIndex(i) - relX);
-          if (dist < bestDist) {
-            bestDist = dist;
-            nearestIdx = i;
-          }
-        }
-
-        const snapX = xForIndex(nearestIdx);
-        crosshair.setAttribute('x1', snapX.toFixed(1));
-        crosshair.setAttribute('x2', snapX.toFixed(1));
-        crosshair.setAttribute('visibility', 'visible');
-
-        const period = periods[nearestIdx];
-        const dateRange = (period.startRaw || period.endRaw)
-          ? `${formatDateOnly(period.startRaw)} → ${formatDateOnly(period.endRaw)}`
-          : period.label;
-
-        const itemRows = seriesPlotData.map(({ s, plotVals }) => {
-          const pt = s.points[nearestIdx];
-          const pVal = plotVals[nearestIdx];
-          if (!pt || !pt.found) {
-            return `
-              <div style="display:flex; align-items:center; gap:6px; margin-top:4px; opacity:0.65;">
-                <span class="trend-chip-dot" style="background:${s.color};"></span>
-                <span>${escapeHtml(s.meta.name)}: —</span>
-              </div>
-            `;
-          }
-          let detailLine = '';
-          if (!isAbsolute) {
-            detailLine = `Indice <strong>${escapeHtml(formatNumber(Math.round(pVal * 10) / 10))}</strong>`;
-          } else if (metric === 'overage_qty') {
-            detailLine = `Overage Qty: <strong>${escapeHtml(formatNumber(pt.overageQty))}</strong>`;
-          } else if (metric === 'overage_cost') {
-            detailLine = `Overage &euro;: <strong>${escapeHtml(pt.overageCost !== null ? formatCurrency(pt.overageCost, pt.currency) : '—')}</strong>`;
-          } else {
-            const ovBadge = pt.overageQty > 0 ? ` · <span style="color:#fca5a5;">OV ${escapeHtml(formatNumber(pt.overageQty))}</span>` : '';
-            const costBit = (pt.overageCost !== null && pt.overageCost > 0) ? ` (${escapeHtml(formatCurrency(pt.overageCost, pt.currency))})` : '';
-            detailLine = `Usage: <strong>${escapeHtml(formatNumber(pt.usageQty))}</strong> · Prepay: ${escapeHtml(formatNumber(pt.prepayQty))}${ovBadge}${costBit}`;
-          }
-          return `
-            <div style="margin-top:5px;">
-              <div style="display:flex; align-items:center; gap:6px; font-weight:700; color:#e2e8f0;">
-                <span class="trend-chip-dot" style="background:${s.color};"></span>
-                <span>${escapeHtml(s.meta.name)}</span>
-              </div>
-              <div style="padding-left:15px; font-size:11.5px; color:#cbd5e1;">${detailLine}</div>
-            </div>
-          `;
-        }).join('');
-
-        tooltip.innerHTML = `
-          <div style="font-weight:700; color:#93c5fd;">${escapeHtml(period.label)}</div>
-          <div style="font-size:11px; color:#94a3b8; margin-bottom:4px;">${escapeHtml(dateRange)}</div>
-          ${itemRows}
-        `;
-        tooltip.classList.remove('hidden');
-
-        const wrapRect = chartWrap.getBoundingClientRect();
-        const cursorX = ev.clientX - wrapRect.left;
-        const cursorY = ev.clientY - wrapRect.top;
-        const left = cursorX > wrapRect.width * 0.62
-          ? Math.max(8, cursorX - tooltip.offsetWidth - 14)
-          : Math.min(wrapRect.width - tooltip.offsetWidth - 8, cursorX + 14);
-        const top = Math.max(8, Math.min(wrapRect.height - tooltip.offsetHeight - 8, cursorY - 14));
-        tooltip.style.left = `${left}px`;
-        tooltip.style.top = `${top}px`;
-      });
-
-      overlay.addEventListener('mouseleave', () => {
-        crosshair.setAttribute('visibility', 'hidden');
-        tooltip.classList.add('hidden');
-      });
-    }
-  }
-
-  function buildExportableSvgString() {
-    const svg = $('trendChartSvg');
-    const bgHex = isDarkTheme() ? '#0f172a' : '#ffffff';
-    const clone = svg.cloneNode(true);
-    clone.querySelectorAll('#trendCrosshair, #trendPlotOverlay').forEach((el) => el.remove());
-    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-    clone.setAttribute('width', '920');
-    clone.setAttribute('height', '350');
-    clone.setAttribute('style', `font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: ${bgHex};`);
-
-    const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-    bg.setAttribute('x', '0');
-    bg.setAttribute('y', '0');
-    bg.setAttribute('width', '920');
-    bg.setAttribute('height', '350');
-    bg.setAttribute('fill', bgHex);
-    clone.insertBefore(bg, clone.firstChild);
-
-    return new XMLSerializer().serializeToString(clone);
-  }
-
-  function exportTrendChartSvg() {
-    if (!state.trendPeriodsLoaded.length || !state.selectedItemKeys.size) return;
-    const svgStr = buildExportableSvgString();
-    downloadBlob(svgStr, 'image/svg+xml;charset=utf-8', `trustee_billing_chart_${state.selectedTrustorId}.svg`);
+    const option = buildTrendEChartsOption(periods, series);
+    state.lastEChartsOption = option;
+    state.echartsInstance.setOption(option, true);
+    state.echartsInstance.resize();
   }
 
   function exportTrendChartPng() {
-    if (!state.trendPeriodsLoaded.length || !state.selectedItemKeys.size) return;
+    if (!state.echartsInstance || !state.trendPeriodsLoaded.length || !state.selectedItemKeys.size) return;
     const bgHex = isDarkTheme() ? '#0f172a' : '#ffffff';
-    const svgStr = buildExportableSvgString();
-    const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const img = new Image();
-    img.onload = () => {
-      const scale = 2;
-      const canvas = document.createElement('canvas');
-      canvas.width = 920 * scale;
-      canvas.height = 350 * scale;
-      const ctx = canvas.getContext('2d');
-      ctx.fillStyle = bgHex;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      URL.revokeObjectURL(url);
-      canvas.toBlob((pngBlob) => {
-        if (!pngBlob) {
-          showAlert('Impossibile generare il PNG del grafico.', 'error');
-          return;
-        }
-        const pngUrl = URL.createObjectURL(pngBlob);
-        const a = document.createElement('a');
-        a.href = pngUrl;
-        a.download = `trustee_billing_chart_${state.selectedTrustorId}.png`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(pngUrl);
-      }, 'image/png');
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      showAlert('Errore durante il rendering PNG del grafico.', 'error');
-    };
-    img.src = url;
+    const dataUrl = state.echartsInstance.getDataURL({
+      type: 'png',
+      pixelRatio: 2,
+      backgroundColor: bgHex
+    });
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `trustee_billing_chart_${state.selectedTrustorId}.png`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  function exportTrendChartSvg() {
+    if (!window.echarts || !state.lastEChartsOption || !state.trendPeriodsLoaded.length || !state.selectedItemKeys.size) return;
+    const container = $('trendChartContainer');
+    const width = Math.max(container.clientWidth || 920, 640);
+    const height = Math.max(container.clientHeight || 410, 340);
+    const bgHex = isDarkTheme() ? '#0f172a' : '#ffffff';
+
+    const tempDiv = document.createElement('div');
+    tempDiv.style.cssText = `position:fixed;left:-99999px;top:0;width:${width}px;height:${height}px;`;
+    document.body.appendChild(tempDiv);
+
+    try {
+      const targetTheme = isDarkTheme() ? 'dark' : null;
+      const svgChart = window.echarts.init(tempDiv, targetTheme, { renderer: 'svg', width, height });
+      const exportOpt = Object.assign({}, state.lastEChartsOption, {
+        animation: false,
+        backgroundColor: bgHex
+      });
+      svgChart.setOption(exportOpt, true);
+      const svgDataUrl = svgChart.getDataURL({ type: 'svg', backgroundColor: bgHex });
+      svgChart.dispose();
+
+      const a = document.createElement('a');
+      a.href = svgDataUrl;
+      a.download = `trustee_billing_chart_${state.selectedTrustorId}.svg`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } finally {
+      document.body.removeChild(tempDiv);
+    }
   }
 
   function renderTrendMatrixTable(periods, series) {
@@ -2343,12 +2348,16 @@
 
     $('loadTrendBtn').addEventListener('click', loadAndRenderTrend);
     $('exportTrendCsvBtn').addEventListener('click', exportTrendCsv);
+    $('trendChartTypeSelect').addEventListener('change', renderTrendVisuals);
     $('trendMetricSelect').addEventListener('change', renderTrendVisuals);
     $('trendScaleSelect').addEventListener('change', renderTrendVisuals);
     $('showPrepayInChartCheck').addEventListener('change', renderTrendVisuals);
     $('showOverageAreaCheck').addEventListener('change', renderTrendVisuals);
     $('exportChartSvgBtn').addEventListener('click', exportTrendChartSvg);
     $('exportChartPngBtn').addEventListener('click', exportTrendChartPng);
+    window.addEventListener('resize', () => {
+      if (state.echartsInstance) state.echartsInstance.resize();
+    });
 
     $('filterTextInput').addEventListener('input', applyUsageFiltersAndRender);
     $('filterGroupSelect').addEventListener('change', applyUsageFiltersAndRender);

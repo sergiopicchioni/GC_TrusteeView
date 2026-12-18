@@ -16,9 +16,10 @@
       } catch (e) {}
     })();
   </script>
-  <link type="text/css" rel="stylesheet" href="./shared/gc-theme.css?v=20261218-6" />
-  <link type="text/css" rel="stylesheet" href="./style.css?v=20261218-6" />
-  <script src="./shared/gc-auth.js?v=20261218-6"></script>
+  <link type="text/css" rel="stylesheet" href="./shared/gc-theme.css?v=20261218-7" />
+  <link type="text/css" rel="stylesheet" href="./style.css?v=20261218-7" />
+  <script src="./shared/gc-auth.js?v=20261218-7"></script>
+  <script src="./vendor/echarts.min.js?v=5.6.0"></script>
 </head>
 <body>
   <!-- Header / Topbar (coerente con Genesys Cloud Demo Suite) -->
@@ -524,6 +525,13 @@
             <div class="trend-chart-title-group">
               <h4>Andamento Grafico nel Tempo</h4>
               <label class="inline-select-label">
+                <span>Tipo:</span>
+                <select id="trendChartTypeSelect" class="form-select form-select-sm">
+                  <option value="line" selected>Linee</option>
+                  <option value="bar">Barre</option>
+                </select>
+              </label>
+              <label class="inline-select-label">
                 <span>Metrica:</span>
                 <select id="trendMetricSelect" class="form-select form-select-sm">
                   <option value="usage_prepay" selected>Usage Qty (+ Prepay)</option>
@@ -552,14 +560,10 @@
               <button type="button" id="exportChartPngBtn" class="gc-btn gc-btn-secondary btn-xs">Scarica PNG</button>
             </div>
           </div>
-          <div class="trend-legend-row">
-            <div id="trendLegend" class="trend-legend"></div>
-            <span class="helper-text">Clicca su un item in legenda per mostrarlo/nasconderlo</span>
-          </div>
           <div id="trendChartWrap" class="trend-chart-wrap">
-            <svg id="trendChartSvg" class="trend-chart-svg" viewBox="0 0 920 350" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Grafico andamento consumi nel tempo"></svg>
-            <div id="trendTooltip" class="trend-tooltip hidden"></div>
+            <div id="trendChartContainer" class="trend-echarts-box" role="img" aria-label="Grafico Apache ECharts andamento consumi nel tempo"></div>
           </div>
+          <div id="trendChartHint" class="helper-text" style="margin-top: 6px;"></div>
         </div>
 
         <!-- Visualizzazione Tabellare -->
@@ -596,6 +600,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=20261218-6"></script>
+  <script src="./app.js?v=20261218-7"></script>
 </body>
 </html>
