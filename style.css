@@ -1063,6 +1063,20 @@ code {
   margin-bottom: 20px;
 }
 
+.trend-chart-title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
+.trend-cell-prepay {
+  font-size: 11px;
+  color: var(--neutral-500);
+  margin-top: 2px;
+  white-space: nowrap;
+}
+
 .trend-legend {
   display: flex;
   flex-wrap: wrap;

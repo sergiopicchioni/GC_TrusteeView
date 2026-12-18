@@ -1179,6 +1179,7 @@
     const svg = $('trendChartSvg');
     const legend = $('trendLegend');
     const tooltip = $('trendTooltip');
+    const showPrepay = $('showPrepayInChartCheck').checked;
     tooltip.classList.add('hidden');
 
     // Legenda
@@ -1192,6 +1193,12 @@
       `;
       legend.appendChild(item);
     });
+    if (showPrepay) {
+      const prepayNote = document.createElement('span');
+      prepayNote.className = 'helper-text';
+      prepayNote.textContent = '(Linea continua = Usage · Tratteggiata = Prepay)';
+      legend.appendChild(prepayNote);
+    }
 
     const W = 920;
     const H = 340;
@@ -1205,7 +1212,9 @@
     let maxVal = 0;
     series.forEach((s) => {
       s.points.forEach((pt) => {
-        if (pt.found && pt.usageQty > maxVal) maxVal = pt.usageQty;
+        if (!pt.found) return;
+        if (pt.usageQty > maxVal) maxVal = pt.usageQty;
+        if (showPrepay && pt.prepayQty > maxVal) maxVal = pt.prepayQty;
       });
     });
     if (maxVal <= 0) maxVal = 1;
@@ -1239,8 +1248,30 @@
       parts.push(`<text x="${x}" y="${padT + plotH + 22}" text-anchor="middle" font-size="11" fill="#475569">${escapeHtml(p.label)}</text>`);
     });
 
-    // Linee e punti per ogni serie
+    // Linee e punti per ogni serie (prima Prepay tratteggiata se attiva, poi Usage continua in primo piano)
     series.forEach((s, sIdx) => {
+      if (showPrepay) {
+        let pPath = '';
+        s.points.forEach((pt, pIdx) => {
+          if (!pt.found) return;
+          const x = xForIndex(pIdx).toFixed(1);
+          const y = yForVal(pt.prepayQty).toFixed(1);
+          const prevFound = pIdx > 0 && s.points[pIdx - 1].found;
+          pPath += `${prevFound ? 'L' : 'M'} ${x} ${y} `;
+        });
+        if (pPath.trim()) {
+          parts.push(`<path d="${pPath.trim()}" fill="none" stroke="${s.color}" stroke-width="1.8" stroke-dasharray="6 4" stroke-opacity="0.72" stroke-linejoin="round" stroke-linecap="round" />`);
+        }
+        s.points.forEach((pt, pIdx) => {
+          if (!pt.found) return;
+          const cx = xForIndex(pIdx).toFixed(1);
+          const cy = yForVal(pt.prepayQty).toFixed(1);
+          parts.push(
+            `<rect class="trend-pt" data-s="${sIdx}" data-p="${pIdx}" x="${Number(cx) - 3.5}" y="${Number(cy) - 3.5}" width="7" height="7" rx="1" fill="#ffffff" stroke="${s.color}" stroke-width="1.8" style="cursor:pointer;" />`
+          );
+        });
+      }
+
       let dPath = '';
       s.points.forEach((pt, pIdx) => {
         if (!pt.found) return;
@@ -1334,7 +1365,12 @@
         const ovMark = pt.overageQty > 0
           ? ` <span class="overage-badge" title="Overage: ${escapeHtml(formatNumber(pt.overageQty))}">OV</span>`
           : '';
-        return `<td class="num-col"><strong>${escapeHtml(formatNumber(pt.usageQty))}</strong>${ovMark}</td>`;
+        return `
+          <td class="num-col">
+            <div><strong>${escapeHtml(formatNumber(pt.usageQty))}</strong>${ovMark}</div>
+            <div class="trend-cell-prepay">Prepay: ${escapeHtml(formatNumber(pt.prepayQty))}</div>
+          </td>
+        `;
       }).join('');
 
       const foundPts = s.points.filter((pt) => pt.found);
@@ -1375,20 +1411,33 @@
       const s = v === null || v === undefined ? '' : String(v);
       return `"${s.replace(/"/g, '""')}"`;
     };
+    const periodHeaders = [];
+    periods.forEach((p) => {
+      const tag = `${p.label} [${p.startRaw || ''}]`;
+      periodHeaders.push(`${tag} - UsageQty`);
+      periodHeaders.push(`${tag} - PrepayQty`);
+    });
     const headers = [
       'TrustorOrgId',
       'ItemName',
       'PartNumber',
       'UnitOfMeasureType',
-      ...periods.map((p) => `${p.label} [${p.startRaw || ''}]`)
+      ...periodHeaders
     ];
-    const rows = series.map((s) => [
-      state.selectedTrustorId,
-      s.meta.name,
-      s.meta.partNumber,
-      s.meta.unitOfMeasureType,
-      ...s.points.map((pt) => (pt.found ? pt.usageQty : ''))
-    ].map(csvEscape).join(','));
+    const rows = series.map((s) => {
+      const vals = [];
+      s.points.forEach((pt) => {
+        vals.push(pt.found ? pt.usageQty : '');
+        vals.push(pt.found ? pt.prepayQty : '');
+      });
+      return [
+        state.selectedTrustorId,
+        s.meta.name,
+        s.meta.partNumber,
+        s.meta.unitOfMeasureType,
+        ...vals
+      ].map(csvEscape).join(',');
+    });
 
     const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
     downloadBlob(csvContent, 'text/csv;charset=utf-8;', `trustee_billing_trend_${state.selectedTrustorId}.csv`);
@@ -1605,6 +1654,7 @@
 
     $('loadTrendBtn').addEventListener('click', loadAndRenderTrend);
     $('exportTrendCsvBtn').addEventListener('click', exportTrendCsv);
+    $('showPrepayInChartCheck').addEventListener('change', renderTrendVisuals);
 
     $('filterTextInput').addEventListener('input', applyUsageFiltersAndRender);
     $('filterGroupSelect').addEventListener('change', applyUsageFiltersAndRender);

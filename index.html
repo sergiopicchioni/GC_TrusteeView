@@ -406,7 +406,7 @@
         <div class="card-header-row">
           <div class="card-title">
             <span class="step-badge">STEP 4</span>
-            Trend Consumi nel Tempo (<code>usageQuantity</code>)
+            Trend Consumi nel Tempo (<code>usageQuantity</code> &amp; <code>prepayQuantity</code>)
           </div>
           <div class="step3-header-actions">
             <button type="button" id="exportTrendCsvBtn" class="gc-btn gc-btn-secondary btn-sm" disabled>Esporta CSV Trend</button>
@@ -452,11 +452,17 @@
         <!-- Visualizzazione Grafica -->
         <div id="trendChartSection" class="trend-chart-section hidden">
           <div class="trend-sub-header">
-            <h4>Andamento Grafico Usage Qty</h4>
+            <div class="trend-chart-title-group">
+              <h4>Andamento Grafico Usage Qty &amp; Prepay Qty</h4>
+              <label class="checkbox-inline">
+                <input type="checkbox" id="showPrepayInChartCheck" checked />
+                <span>Mostra linea Prepay Qty (tratteggiata)</span>
+              </label>
+            </div>
             <div id="trendLegend" class="trend-legend"></div>
           </div>
           <div id="trendChartWrap" class="trend-chart-wrap">
-            <svg id="trendChartSvg" class="trend-chart-svg" viewBox="0 0 920 340" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Grafico andamento Usage Qty nel tempo"></svg>
+            <svg id="trendChartSvg" class="trend-chart-svg" viewBox="0 0 920 340" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Grafico andamento Usage Qty e Prepay Qty nel tempo"></svg>
             <div id="trendTooltip" class="trend-tooltip hidden"></div>
           </div>
         </div>
@@ -464,7 +470,7 @@
         <!-- Visualizzazione Tabellare -->
         <div id="trendTableSection" class="trend-table-section hidden">
           <div class="trend-sub-header">
-            <h4>Tabella Storica Usage Qty per Periodo</h4>
+            <h4>Tabella Storica Usage Qty &amp; Prepay Qty per Periodo</h4>
           </div>
           <div class="table-wrap">
             <table class="usage-table trend-matrix-table">
