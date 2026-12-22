@@ -213,6 +213,30 @@
     } catch {}
   }
 
+  function getTenantScopeKey() {
+    const cfg = gcAuth.getConfig();
+    const region = String(cfg.region || DEFAULT_REGION).trim().toLowerCase();
+    const orgId = String(state.org?.id || state.me?.organization?.id || '').trim();
+    const clientId = String(cfg.clientId || 'default').trim();
+    return `${region}::${orgId || clientId}`;
+  }
+
+  function getTenantScopedKey(baseKey) {
+    return `${baseKey}__${getTenantScopeKey()}`;
+  }
+
+  function loadTenantJson(baseKey, fallback) {
+    return loadLocalJson(getTenantScopedKey(baseKey), fallback);
+  }
+
+  function saveTenantJson(baseKey, value) {
+    saveLocalJson(getTenantScopedKey(baseKey), value);
+  }
+
+  function getPeriodCacheKey(trustorId, index) {
+    return `${getTenantScopeKey()}::${trustorId}::${index}`;
+  }
+
   function syncUrlParams(trustorOrgId, periodIndex) {
     try {
       const url = new URL(window.location.href);
@@ -344,9 +368,6 @@
     state.authenticated = true;
     updateAuthUI();
     updateStepper(1);
-    renderRecentTrustors();
-    renderSavedItemPresets();
-    renderSavedClientGroups();
 
     try {
       const { me, org } = await billingAdapter.getCurrentContext();
@@ -359,6 +380,9 @@
     }
 
     await loadTrustors();
+    renderRecentTrustors();
+    renderSavedItemPresets();
+    renderSavedClientGroups();
 
     const sp = new URLSearchParams(window.location.search);
     const urlTrustor = (sp.get('trustorOrgId') || '').trim();
@@ -642,14 +666,14 @@
 
   function recordRecentTrustor(id, name) {
     if (!id) return;
-    const list = loadLocalJson(RECENT_TRUSTORS_KEY, []);
+    const list = loadTenantJson(RECENT_TRUSTORS_KEY, []);
     const filtered = (Array.isArray(list) ? list : []).filter((x) => x && x.id !== id);
     filtered.unshift({
       id,
       name: name || id,
       lastUsedAt: new Date().toISOString()
     });
-    saveLocalJson(RECENT_TRUSTORS_KEY, filtered.slice(0, 8));
+    saveTenantJson(RECENT_TRUSTORS_KEY, filtered.slice(0, 8));
     renderRecentTrustors();
   }
 
@@ -658,8 +682,12 @@
     const listEl = $('recentTrustorsList');
     if (!wrap || !listEl) return;
 
-    const list = loadLocalJson(RECENT_TRUSTORS_KEY, []);
-    if (!Array.isArray(list) || list.length === 0) {
+    const rawList = loadTenantJson(RECENT_TRUSTORS_KEY, []);
+    const availableIds = new Set(state.trustors.map((c) => c.id));
+    const list = (Array.isArray(rawList) ? rawList : []).filter(
+      (entry) => entry && entry.id && (availableIds.size === 0 || availableIds.has(entry.id))
+    );
+    if (list.length === 0) {
       wrap.classList.add('hidden');
       listEl.innerHTML = '';
       return;
@@ -685,8 +713,8 @@
       });
       chip.querySelector('.recent-chip-del').addEventListener('click', (e) => {
         e.stopPropagation();
-        const next = loadLocalJson(RECENT_TRUSTORS_KEY, []).filter((x) => x.id !== entry.id);
-        saveLocalJson(RECENT_TRUSTORS_KEY, next);
+        const next = loadTenantJson(RECENT_TRUSTORS_KEY, []).filter((x) => x.id !== entry.id);
+        saveTenantJson(RECENT_TRUSTORS_KEY, next);
         renderRecentTrustors();
       });
       listEl.appendChild(chip);
@@ -1440,7 +1468,7 @@
     const name = window.prompt(t('promptPresetName'), defaultName);
     if (!name || !name.trim()) return;
 
-    const presets = loadLocalJson(ITEM_PRESETS_KEY, []);
+    const presets = loadTenantJson(ITEM_PRESETS_KEY, []);
     const next = Array.isArray(presets) ? presets : [];
     next.unshift({
       id: `${Date.now()}`,
@@ -1448,7 +1476,7 @@
       unit,
       items: Array.from(state.selectedItemsMeta.values())
     });
-    saveLocalJson(ITEM_PRESETS_KEY, next.slice(0, 12));
+    saveTenantJson(ITEM_PRESETS_KEY, next.slice(0, 12));
     renderSavedItemPresets();
     showAlert(t('alertPresetSaved', { name: name.trim() }), 'success');
   }
@@ -1474,7 +1502,7 @@
     const listEl = $('savedPresetsList');
     if (!wrap || !listEl) return;
 
-    const presets = loadLocalJson(ITEM_PRESETS_KEY, []);
+    const presets = loadTenantJson(ITEM_PRESETS_KEY, []);
     if (!Array.isArray(presets) || presets.length === 0) {
       wrap.classList.add('hidden');
       listEl.innerHTML = '';
@@ -1497,8 +1525,8 @@
       });
       chip.querySelector('.recent-chip-del').addEventListener('click', (e) => {
         e.stopPropagation();
-        const next = loadLocalJson(ITEM_PRESETS_KEY, []).filter((p) => p.id !== preset.id);
-        saveLocalJson(ITEM_PRESETS_KEY, next);
+        const next = loadTenantJson(ITEM_PRESETS_KEY, []).filter((p) => p.id !== preset.id);
+        saveTenantJson(ITEM_PRESETS_KEY, next);
         renderSavedItemPresets();
       });
       listEl.appendChild(chip);
@@ -1552,7 +1580,7 @@
     const endRaw = overview?.billingPeriodEndDate || overview?.endDate || '';
     const label = buildShortPeriodLabel(index, startRaw, endRaw);
     const entry = { index, overview, startRaw, endRaw, label };
-    state.periodCache.set(`${trustorId}::${index}`, entry);
+    state.periodCache.set(getPeriodCacheKey(trustorId, index), entry);
     return entry;
   }
 
@@ -1602,7 +1630,7 @@
 
     for (let i = 0; i < indices.length; i += 1) {
       const idx = indices[i];
-      const cacheKey = `${state.selectedTrustorId}::${idx}`;
+      const cacheKey = getPeriodCacheKey(state.selectedTrustorId, idx);
       if (state.periodCache.has(cacheKey)) {
         loaded.push(state.periodCache.get(cacheKey));
         continue;
@@ -3012,14 +3040,14 @@
     const name = window.prompt(t('multiPromptGroupName'), defaultName);
     if (!name || !name.trim()) return;
 
-    const groups = loadLocalJson(CLIENT_GROUPS_KEY, []);
+    const groups = loadTenantJson(CLIENT_GROUPS_KEY, []);
     const next = Array.isArray(groups) ? groups : [];
     next.unshift({
       id: `${Date.now()}`,
       name: name.trim(),
       clientIds: ids
     });
-    saveLocalJson(CLIENT_GROUPS_KEY, next.slice(0, 12));
+    saveTenantJson(CLIENT_GROUPS_KEY, next.slice(0, 12));
     renderSavedClientGroups();
     showAlert(t('multiAlertGroupSaved', { name: name.trim(), count: ids.length }), 'success');
   }
@@ -3041,7 +3069,7 @@
     const listEl = $('multiSavedGroupsList');
     if (!wrap || !listEl) return;
 
-    const groups = loadLocalJson(CLIENT_GROUPS_KEY, []);
+    const groups = loadTenantJson(CLIENT_GROUPS_KEY, []);
     if (!Array.isArray(groups) || groups.length === 0) {
       wrap.classList.add('hidden');
       listEl.innerHTML = '';
@@ -3064,8 +3092,8 @@
       });
       chip.querySelector('.recent-chip-del').addEventListener('click', (e) => {
         e.stopPropagation();
-        const next = loadLocalJson(CLIENT_GROUPS_KEY, []).filter((g) => g.id !== group.id);
-        saveLocalJson(CLIENT_GROUPS_KEY, next);
+        const next = loadTenantJson(CLIENT_GROUPS_KEY, []).filter((g) => g.id !== group.id);
+        saveTenantJson(CLIENT_GROUPS_KEY, next);
         renderSavedClientGroups();
       });
       listEl.appendChild(chip);
@@ -3144,7 +3172,7 @@
   }
 
   async function fetchOverviewWithRetry(clientId, idx) {
-    const cacheKey = `${clientId}::${idx}`;
+    const cacheKey = getPeriodCacheKey(clientId, idx);
     if (state.periodCache.has(cacheKey)) {
       return state.periodCache.get(cacheKey);
     }
@@ -4083,9 +4111,14 @@
       renderMultiClientChecklist();
     });
     $('multiSelectRecentBtn').addEventListener('click', () => {
-      const recents = loadLocalJson(RECENT_TRUSTORS_KEY, []);
+      const recents = loadTenantJson(RECENT_TRUSTORS_KEY, []);
       if (Array.isArray(recents)) {
-        recents.forEach((r) => { if (r?.id) state.multiSelectedClientIds.add(r.id); });
+        const available = new Set(state.trustors.map((c) => c.id));
+        recents.forEach((r) => {
+          if (r?.id && (available.size === 0 || available.has(r.id))) {
+            state.multiSelectedClientIds.add(r.id);
+          }
+        });
       }
       renderMultiClientChecklist();
     });
