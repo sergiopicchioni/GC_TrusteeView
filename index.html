@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; script-src 'self' 'unsafe-inline' https://*.mypurecloud.ie https://*.mypurecloud.de https://*.mypurecloud.com https://*.pure.cloud; connect-src 'self' https://*.mypurecloud.ie https://*.mypurecloud.de https://*.mypurecloud.com https://*.pure.cloud; style-src 'self' 'unsafe-inline'; frame-ancestors 'self' https://*.mypurecloud.ie https://*.mypurecloud.de https://*.mypurecloud.com https://*.pure.cloud;" />
-  <title>Genesys Cloud Clients Billing Explorer</title>
+  <title data-i18n="pageTitle">Genesys Cloud Clients Billing Explorer</title>
   <script>
     (function () {
       try {
@@ -16,12 +16,13 @@
       } catch (e) {}
     })();
   </script>
-  <link type="text/css" rel="stylesheet" href="./shared/gc-theme.css?v=20261222-9" />
-  <link type="text/css" rel="stylesheet" href="./style.css?v=20261222-9" />
-  <script src="./shared/gc-auth.js?v=20261222-9"></script>
+  <link type="text/css" rel="stylesheet" href="./shared/gc-theme.css?v=20261222-10" />
+  <link type="text/css" rel="stylesheet" href="./style.css?v=20261222-10" />
+  <script src="./shared/gc-auth.js?v=20261222-10"></script>
   <script src="./vendor/echarts.min.js?v=5.6.0"></script>
   <script src="./vendor/xlsx.full.min.js?v=0.20.3"></script>
-  <script src="./billing-adapter.js?v=20261222-9"></script>
+  <script src="./i18n.js?v=20261222-10"></script>
+  <script src="./billing-adapter.js?v=20261222-10"></script>
 </head>
 <body>
   <!-- Header / Topbar (coerente con Genesys Cloud Demo Suite) -->
@@ -36,23 +37,27 @@
             <line x1="14" y1="15" x2="18" y2="15" />
           </svg>
           <div>
-            <h1>Genesys Cloud Clients Billing Explorer</h1>
-            <p>Consultazione riepilogo fatturazione e dettaglio consumi dei Clienti</p>
+            <h1 data-i18n="brandTitle">Genesys Cloud Clients Billing Explorer</h1>
+            <p data-i18n="brandSubtitle">Consultazione riepilogo fatturazione e dettaglio consumi dei Clienti</p>
           </div>
         </div>
       </div>
 
       <div class="topbar-actions">
-        <button class="btn topbar-btn-secondary" id="themeToggleBtn" type="button" title="Attiva/disattiva tema scuro">
+        <select id="langSelect" class="topbar-lang-select" data-i18n-title="langToggleTitle" data-i18n-aria-label="langToggleTitle">
+          <option value="it">IT</option>
+          <option value="en">EN</option>
+        </select>
+        <button class="btn topbar-btn-secondary" id="themeToggleBtn" type="button" data-i18n="themeDark" data-i18n-title="themeToggleTitle" title="Attiva/disattiva tema scuro">
           Tema scuro
         </button>
-        <button class="btn topbar-btn-secondary" id="toggleSettingsBtn" type="button" title="Configura Region, Client ID e Scope">
+        <button class="btn topbar-btn-secondary" id="toggleSettingsBtn" type="button" data-i18n="settingsBtn" data-i18n-title="settingsBtnTitle" title="Configura Region, Client ID e Scope">
           Impostazioni
         </button>
-        <button class="btn topbar-btn-primary hidden" id="loginHeaderBtn" type="button">
+        <button class="btn topbar-btn-primary hidden" id="loginHeaderBtn" type="button" data-i18n="loginBtn">
           Accedi
         </button>
-        <button class="btn topbar-btn-danger hidden" id="logoutBtn" type="button" title="Cancella il token di sessione locale">
+        <button class="btn topbar-btn-danger hidden" id="logoutBtn" type="button" data-i18n="logoutBtn" data-i18n-title="logoutBtnTitle" title="Cancella il token di sessione locale">
           Disconnetti
         </button>
       </div>
@@ -60,7 +65,7 @@
 
     <div class="status-strip">
       <div class="status-pills">
-        <span class="gc-pill gc-pill-warning" id="authBadge">Non autenticato</span>
+        <span class="gc-pill gc-pill-warning" id="authBadge" data-i18n="authOffline">Non autenticato</span>
         <span class="pill-info" id="regionPill">Region: mypurecloud.ie</span>
         <span class="pill-info hidden" id="trustorsPill">Clienti: —</span>
       </div>
@@ -76,12 +81,12 @@
     <div class="app-container" style="padding-top: 16px; padding-bottom: 0;">
       <div class="card settings-card">
         <div class="card-header-row">
-          <div class="card-title">Impostazioni Connessione Genesys Cloud (OAuth 2.0 PKCE)</div>
-          <button class="gc-btn gc-btn-secondary btn-sm" type="button" id="closeSettingsBtn">Chiudi</button>
+          <div class="card-title" data-i18n="settingsTitle">Impostazioni Connessione Genesys Cloud (OAuth 2.0 PKCE)</div>
+          <button class="gc-btn gc-btn-secondary btn-sm" type="button" id="closeSettingsBtn" data-i18n="closeBtn">Chiudi</button>
         </div>
         <div class="form-grid">
           <label class="field">
-            <span>Region</span>
+            <span data-i18n="settingsRegion">Region</span>
             <select id="cfgRegion" class="form-select">
               <option value="mypurecloud.ie">mypurecloud.ie (EU Ireland)</option>
               <option value="mypurecloud.de">mypurecloud.de (EU Frankfurt)</option>
@@ -94,24 +99,24 @@
             </select>
           </label>
           <label class="field">
-            <span>OAuth Client ID (PKCE)</span>
+            <span data-i18n="settingsClientId">OAuth Client ID (PKCE)</span>
             <input type="text" id="cfgClientId" class="form-input" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
           </label>
           <label class="field">
-            <span>OAuth Scope (opzionale)</span>
+            <span data-i18n="settingsScope">OAuth Scope (opzionale)</span>
             <input type="text" id="cfgScope" class="form-input" placeholder="billing orgauthorization organization..." />
           </label>
           <label class="field">
-            <span>Redirect URI (sola lettura)</span>
+            <span data-i18n="settingsRedirect">Redirect URI (sola lettura)</span>
             <div class="input-with-btn">
               <input type="text" id="cfgRedirectUri" class="form-input mono" readonly />
-              <button type="button" class="gc-btn gc-btn-secondary btn-sm" id="copyRedirectBtn">Copia</button>
+              <button type="button" class="gc-btn gc-btn-secondary btn-sm" id="copyRedirectBtn" data-i18n="copyBtn">Copia</button>
             </div>
           </label>
         </div>
         <div class="settings-actions">
-          <button class="gc-btn gc-btn-primary" type="button" id="saveSettingsBtn">Salva impostazioni</button>
-          <button class="gc-btn gc-btn-secondary" type="button" id="resetSettingsBtn">Ripristina default</button>
+          <button class="gc-btn gc-btn-primary" type="button" id="saveSettingsBtn" data-i18n="saveSettingsBtn">Salva impostazioni</button>
+          <button class="gc-btn gc-btn-secondary" type="button" id="resetSettingsBtn" data-i18n="resetSettingsBtn">Ripristina default</button>
         </div>
       </div>
     </div>
@@ -130,26 +135,26 @@
             <path d="M7 11V7a5 5 0 0 1 10 0v4" />
           </svg>
         </div>
-        <h2>Autenticazione Genesys Cloud richiesta</h2>
-        <p class="auth-subtitle">
+        <h2 data-i18n="authTitle">Autenticazione Genesys Cloud richiesta</h2>
+        <p class="auth-subtitle" data-i18n="authSubtitle">
           Accedi con il tuo account Clients Genesys Cloud per selezionare un Cliente e consultare il riepilogo fatturazione e i consumi.
         </p>
 
         <div class="auth-summary-box">
-          <div><strong>Region:</strong> <span id="authPreviewRegion" class="mono">—</span></div>
+          <div><strong data-i18n="settingsRegion">Region</strong>: <span id="authPreviewRegion" class="mono">—</span></div>
           <div><strong>Client ID:</strong> <span id="authPreviewClientId" class="mono">—</span></div>
           <div><strong>Redirect URI:</strong> <span id="authPreviewRedirect" class="mono">—</span></div>
         </div>
 
         <div class="auth-buttons">
-          <button id="authSignInBtn" type="button" class="gc-btn gc-btn-primary btn-lg">
+          <button id="authSignInBtn" type="button" class="gc-btn gc-btn-primary btn-lg" data-i18n="authSignInBtn">
             Accedi con Genesys Cloud
           </button>
-          <button id="authOpenSettingsBtn" type="button" class="gc-btn gc-btn-secondary btn-lg">
+          <button id="authOpenSettingsBtn" type="button" class="gc-btn gc-btn-secondary btn-lg" data-i18n="authConfigBtn">
             Configura Client / Region
           </button>
         </div>
-        <p class="auth-hint">
+        <p class="auth-hint" data-i18n-html="authHintHtml">
           Passa il Client ID via querystring: <code>?clientId=&lt;OAUTH_CLIENT_ID&gt;&amp;region=mypurecloud.ie</code> (nessun segreto salvato nel codice).
         </p>
       </div>
@@ -158,36 +163,36 @@
     <!-- Workspace autenticato -->
     <div id="workspace" class="hidden">
       <!-- Stepper visuale -->
-      <nav class="stepper" aria-label="Flusso consultazione Clients Billing">
+      <nav class="stepper" data-i18n-aria-label="stepperAria" aria-label="Flusso consultazione Clients Billing">
         <div class="step-item active" id="stepper1">
           <span class="step-num">1</span>
           <div class="step-text">
-            <strong>Seleziona Cliente</strong>
-            <span>Cliente e periodo</span>
+            <strong data-i18n="step1Name">Seleziona Cliente</strong>
+            <span data-i18n="step1Desc">Cliente e periodo</span>
           </div>
         </div>
         <div class="step-connector"></div>
         <div class="step-item" id="stepper2">
           <span class="step-num">2</span>
           <div class="step-text">
-            <strong>Riepilogo Billing</strong>
-            <span>Contratto, stato e prodotti</span>
+            <strong data-i18n="step2Name">Riepilogo Billing</strong>
+            <span data-i18n="step2Desc">Contratto, stato e prodotti</span>
           </div>
         </div>
         <div class="step-connector"></div>
         <div class="step-item" id="stepper3">
           <span class="step-num">3</span>
           <div class="step-text">
-            <strong>Dettaglio Consumi</strong>
-            <span>Consumi, filtri ed export</span>
+            <strong data-i18n="step3Name">Dettaglio Consumi</strong>
+            <span data-i18n="step3Desc">Consumi, filtri ed export</span>
           </div>
         </div>
         <div class="step-connector"></div>
         <div class="step-item" id="stepper4">
           <span class="step-num">4</span>
           <div class="step-text">
-            <strong>Trend nel Tempo</strong>
-            <span>Confronto multi-periodo</span>
+            <strong data-i18n="step4Name">Trend nel Tempo</strong>
+            <span data-i18n="step4Desc">Confronto multi-periodo</span>
           </div>
         </div>
       </nav>
@@ -197,10 +202,10 @@
         <div class="card-header-row">
           <div class="card-title">
             <span class="step-badge">STEP 1</span>
-            Seleziona Cliente e Periodo
+            <span data-i18n="step1Title">Seleziona Cliente e Periodo</span>
           </div>
           <div class="step1-header-actions">
-            <button type="button" id="reloadTrustorsBtn" class="gc-btn gc-btn-secondary btn-sm">
+            <button type="button" id="reloadTrustorsBtn" class="gc-btn gc-btn-secondary btn-sm" data-i18n="reloadClientsBtn">
               Ricarica lista Clienti
             </button>
           </div>
@@ -208,29 +213,30 @@
 
         <form id="billingQueryForm" class="query-form-grid">
           <div class="form-group">
-            <label class="form-label required" for="trustorSelect">Cliente</label>
+            <label class="form-label required" for="trustorSelect" data-i18n="clientLabel">Cliente</label>
             <input
               type="text"
               id="trustorFilterInput"
               class="form-input trustor-filter-input"
+              data-i18n-placeholder="clientFilterPlaceholder"
               placeholder="Filtra cliente per nome..."
               autocomplete="off"
             />
             <select id="trustorSelect" class="form-select">
-              <option value="">Caricamento clienti...</option>
+              <option value="" data-i18n="clientsLoadingOption">Caricamento clienti...</option>
             </select>
           </div>
 
           <div class="form-group">
-            <label class="form-label" for="billingPeriodSelect">Periodo</label>
+            <label class="form-label" for="billingPeriodSelect" data-i18n="periodLabel">Periodo</label>
             <div class="period-select-wrap">
               <select id="billingPeriodSelect" class="form-select">
-                <option value="">Default (non specificato)</option>
-                <option value="0" selected>0 — Periodo corrente</option>
-                <option value="1">1 — Periodo precedente (-1)</option>
-                <option value="2">2 — 2 cicli fa (-2)</option>
-                <option value="3">3 — 3 cicli fa (-3)</option>
-                <option value="CUSTOM">Indice personalizzato...</option>
+                <option value="" data-i18n="periodDefault">Default (non specificato)</option>
+                <option value="0" selected data-i18n="period0">0 — Periodo corrente</option>
+                <option value="1" data-i18n="period1">1 — Periodo precedente (-1)</option>
+                <option value="2" data-i18n="period2">2 — 2 cicli fa (-2)</option>
+                <option value="3" data-i18n="period3">3 — 3 cicli fa (-3)</option>
+                <option value="CUSTOM" data-i18n="periodCustom">Indice personalizzato...</option>
               </select>
               <input
                 type="number"
@@ -238,6 +244,7 @@
                 class="form-input hidden"
                 min="0"
                 step="1"
+                data-i18n-placeholder="periodCustomPlaceholder"
                 placeholder="Es. 4"
               />
             </div>
@@ -246,19 +253,19 @@
           <div class="form-group form-group-action">
             <button type="submit" id="fetchBillingBtn" class="gc-btn gc-btn-primary btn-fetch">
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
-              <span>Recupera Billing Overview</span>
+              <span data-i18n="fetchBtn">Recupera Billing Overview</span>
             </button>
           </div>
         </form>
 
         <div class="search-options-row">
-          <span class="helper-text" id="trustorHelperText">
+          <span class="helper-text" id="trustorHelperText" data-i18n="step1Helper">
             Seleziona un cliente dall'elenco e scegli il periodo da consultare.
           </span>
         </div>
 
         <div id="recentTrustorsWrap" class="recent-wrap hidden">
-          <span class="recent-label">Recenti:</span>
+          <span class="recent-label" data-i18n="recentsLabel">Recenti:</span>
           <div id="recentTrustorsList" class="recent-chips"></div>
         </div>
       </section>
@@ -268,23 +275,23 @@
         <div class="card-header-row">
           <div class="card-title">
             <span class="step-badge">STEP 2</span>
-            <span>Riepilogo Billing Overview</span>
+            <span data-i18n="step2Title">Riepilogo Billing Overview</span>
             <span id="overviewStatusBadge" class="status-chip hidden">—</span>
           </div>
           <div class="step2-header-actions">
-            <button type="button" id="prevPeriodBtn" class="gc-btn gc-btn-secondary btn-sm" title="Periodo precedente">
+            <button type="button" id="prevPeriodBtn" class="gc-btn gc-btn-secondary btn-sm" data-i18n="prevPeriodBtn" data-i18n-title="prevPeriodTitle" title="Periodo precedente">
               &larr; Periodo Prec.
             </button>
-            <button type="button" id="nextPeriodBtn" class="gc-btn gc-btn-secondary btn-sm" title="Periodo successivo">
+            <button type="button" id="nextPeriodBtn" class="gc-btn gc-btn-secondary btn-sm" data-i18n="nextPeriodBtn" data-i18n-title="nextPeriodTitle" title="Periodo successivo">
               Periodo Succ. &rarr;
             </button>
-            <button type="button" id="printClientPdfBtn" class="gc-btn gc-btn-primary btn-sm" title="Stampa o salva PDF dei consumi per il cliente (esclude tutti i costi al partner)">
+            <button type="button" id="printClientPdfBtn" class="gc-btn gc-btn-primary btn-sm" data-i18n="printClientPdfBtn" data-i18n-title="printClientPdfTitle" title="Stampa o salva PDF dei consumi per il cliente (esclude tutti i costi al partner)">
               Stampa / PDF Cliente
             </button>
-            <button type="button" id="copyShareLinkBtn" class="gc-btn gc-btn-secondary btn-sm" title="Copia link diretto a questo Cliente e periodo">
+            <button type="button" id="copyShareLinkBtn" class="gc-btn gc-btn-secondary btn-sm" data-i18n="copyShareLinkBtn" data-i18n-title="copyShareLinkTitle" title="Copia link diretto a questo Cliente e periodo">
               Copia Link
             </button>
-            <button type="button" id="viewRawJsonBtn" class="gc-btn gc-btn-secondary btn-sm">
+            <button type="button" id="viewRawJsonBtn" class="gc-btn gc-btn-secondary btn-sm" data-i18n="viewRawJsonBtn">
               Vedi JSON Raw
             </button>
           </div>
@@ -292,7 +299,7 @@
 
         <div class="overview-banner">
           <div class="overview-title-block">
-            <div class="selected-label">Cliente / Account</div>
+            <div class="selected-label" data-i18n="overviewAccountLabel">Cliente / Account</div>
             <h3 id="overviewOrgTitle">—</h3>
           </div>
           <div class="overview-period-pill" id="overviewPeriodRange">
@@ -307,10 +314,10 @@
         <div id="enabledProductsWrap" class="products-wrap hidden">
           <div class="products-header">
             <div class="products-label">
-              Prodotti Abilitati
+              <span data-i18n="enabledProductsTitle">Prodotti Abilitati</span>
               <span class="products-count-badge" id="enabledProductsCount">0</span>
             </div>
-            <button type="button" id="toggleProductsBtn" class="gc-btn gc-btn-secondary btn-xs" aria-expanded="false">
+            <button type="button" id="toggleProductsBtn" class="gc-btn gc-btn-secondary btn-xs" aria-expanded="false" data-i18n="showListBtn">
               Mostra elenco
             </button>
           </div>
@@ -320,23 +327,23 @@
         <!-- KPI Consumi -->
         <div id="billingKpiGrid" class="kpi-grid">
           <div class="kpi-card">
-            <span class="kpi-label">Voci Usage Totali</span>
+            <span class="kpi-label" data-i18n="kpiTotalItems">Voci Usage Totali</span>
             <strong class="kpi-value" id="kpiTotalItems">0</strong>
           </div>
           <div class="kpi-card">
-            <span class="kpi-label">Voci con Consumo (&gt; 0)</span>
+            <span class="kpi-label" data-i18n="kpiActiveItems">Voci con Consumo (&gt; 0)</span>
             <strong class="kpi-value" id="kpiActiveItems">0</strong>
           </div>
           <div class="kpi-card" id="kpiOverageCard">
-            <span class="kpi-label">Voci in Overage</span>
+            <span class="kpi-label" data-i18n="kpiOverageItems">Voci in Overage</span>
             <strong class="kpi-value" id="kpiOverageItems">0</strong>
           </div>
           <div class="kpi-card" id="kpiOverageCostCard">
-            <span class="kpi-label">Totale Overage Stimato (Partner)</span>
+            <span class="kpi-label" data-i18n="kpiTotalOveragePartner">Totale Overage Stimato (Partner)</span>
             <strong class="kpi-value" id="kpiTotalOverageCost">—</strong>
           </div>
         </div>
-        <p class="partner-cost-note">
+        <p class="partner-cost-note" data-i18n-html="partnerCostNoteHtml">
           Nota: gli importi economici mostrati in questa vista sono <strong>costi al partner</strong> e non i costi fatturati al cliente finale (che dipendono dal contratto). Il report <strong>Stampa / PDF Cliente</strong> include esclusivamente le quantità di consumo.
         </p>
 
@@ -344,10 +351,10 @@
         <div id="groupingSummaryWrap" class="products-wrap hidden" style="margin-top: 16px; margin-bottom: 0;">
           <div class="products-header">
             <div class="products-label">
-              Riepilogo Costi Overage (Partner)
+              <span data-i18n="groupingSummaryTitle">Riepilogo Costi Overage (Partner)</span>
               <span class="products-count-badge" id="groupingSummaryCount">0</span>
             </div>
-            <button type="button" id="toggleGroupingSummaryBtn" class="gc-btn gc-btn-secondary btn-xs" aria-expanded="false">
+            <button type="button" id="toggleGroupingSummaryBtn" class="gc-btn gc-btn-secondary btn-xs" aria-expanded="false" data-i18n="showSummaryBtn">
               Mostra riepilogo
             </button>
           </div>
@@ -356,11 +363,11 @@
               <table class="usage-table grouping-table">
                 <thead>
                   <tr>
-                    <th>Categoria</th>
-                    <th class="num-col">Voci Totali</th>
-                    <th class="num-col">Con Consumo</th>
-                    <th class="num-col">In Overage</th>
-                    <th class="num-col">Subtotale Overage &euro; (Partner)</th>
+                    <th data-i18n="grpColCategory">Categoria</th>
+                    <th class="num-col" data-i18n="grpColTotal">Voci Totali</th>
+                    <th class="num-col" data-i18n="grpColActive">Con Consumo</th>
+                    <th class="num-col" data-i18n="grpColOverage">In Overage</th>
+                    <th class="num-col" data-i18n="grpColSubtotal">Subtotale Overage &euro; (Partner)</th>
                   </tr>
                 </thead>
                 <tbody id="groupingSummaryBody"></tbody>
@@ -375,43 +382,43 @@
         <div class="card-header-row">
           <div class="card-title">
             <span class="step-badge">STEP 3</span>
-            Dettaglio Consumi
+            <span data-i18n="step3Title">Dettaglio Consumi</span>
             <span class="card-subtitle" id="usagesCountLabel">0 voci</span>
           </div>
           <div class="step3-header-actions">
-            <button type="button" id="exportXlsxBtn" class="gc-btn gc-btn-secondary btn-sm" title="Esporta workbook Excel multi-foglio (include i costi al partner)" disabled>Esporta Excel (.xlsx)</button>
-            <button type="button" id="exportCsvBtn" class="gc-btn gc-btn-secondary btn-sm" disabled>Esporta CSV</button>
-            <button type="button" id="exportJsonBtn" class="gc-btn gc-btn-secondary btn-sm" disabled>Esporta JSON</button>
+            <button type="button" id="exportXlsxBtn" class="gc-btn gc-btn-secondary btn-sm" data-i18n="exportXlsxBtn" data-i18n-title="exportXlsxTitle" title="Esporta workbook Excel multi-foglio (include i costi al partner)" disabled>Esporta Excel (.xlsx)</button>
+            <button type="button" id="exportCsvBtn" class="gc-btn gc-btn-secondary btn-sm" data-i18n="exportCsvBtn" disabled>Esporta CSV</button>
+            <button type="button" id="exportJsonBtn" class="gc-btn gc-btn-secondary btn-sm" data-i18n="exportJsonBtn" disabled>Esporta JSON</button>
           </div>
         </div>
 
         <!-- Filtri client-side -->
         <div id="usageFilterBar" class="filter-bar">
           <div class="filter-item">
-            <input type="text" id="filterTextInput" class="form-input" placeholder="Filtra per nome prodotto, codice, categoria, note..." />
+            <input type="text" id="filterTextInput" class="form-input" data-i18n-placeholder="filterSearchPlaceholder" placeholder="Filtra per nome prodotto, codice, categoria, note..." />
           </div>
           <div class="filter-item">
             <select id="filterGroupSelect" class="form-select">
-              <option value="ALL">Tutti i gruppi</option>
+              <option value="ALL" data-i18n="filterAllGroups">Tutti i gruppi</option>
             </select>
           </div>
           <div class="filter-item">
             <select id="filterUnitSelect" class="form-select">
-              <option value="ALL">Tutte le unità</option>
+              <option value="ALL" data-i18n="filterAllUnits">Tutte le unità</option>
             </select>
           </div>
           <div class="filter-toggles">
             <label class="checkbox-inline">
               <input type="checkbox" id="filterOnlyActiveCheck" checked />
-              <span>Solo usage &gt; 0</span>
+              <span data-i18n="filterOnlyActive">Solo usage &gt; 0</span>
             </label>
             <label class="checkbox-inline">
               <input type="checkbox" id="filterOnlyOverageCheck" />
-              <span>Solo overage &gt; 0</span>
+              <span data-i18n="filterOnlyOverage">Solo overage &gt; 0</span>
             </label>
             <label class="checkbox-inline" id="runRateToggleWrap">
               <input type="checkbox" id="showRunRateCheck" />
-              <span>Stima fine mese (Run-Rate)</span>
+              <span data-i18n="runRateLabel">Stima fine mese (Run-Rate)</span>
             </label>
             <span id="runRateInfoBadge" class="runrate-badge hidden"></span>
           </div>
@@ -422,17 +429,17 @@
           <div class="selection-bar-info">
             <strong id="selectedItemsCount">0 item selezionati</strong>
             <span id="selectedUnitBadge" class="unit-chip hidden"></span>
-            <span class="helper-text" id="selectionRuleHint">Seleziona item omogenei (stessa unità) per confrontarne l'andamento nel tempo</span>
+            <span class="helper-text" id="selectionRuleHint" data-i18n="selectionRuleHint">Seleziona item omogenei (stessa unità) per confrontarne l'andamento nel tempo</span>
           </div>
           <div class="selection-bar-actions">
-            <button type="button" id="saveItemPresetBtn" class="gc-btn gc-btn-secondary btn-xs" disabled>Salva preferiti</button>
-            <button type="button" id="clearSelectedItemsBtn" class="gc-btn gc-btn-secondary btn-xs" disabled>Deseleziona tutti</button>
-            <button type="button" id="goToTrendBtn" class="gc-btn gc-btn-primary btn-xs" disabled>Analizza Trend nel Tempo &darr;</button>
+            <button type="button" id="saveItemPresetBtn" class="gc-btn gc-btn-secondary btn-xs" data-i18n="savePresetBtn" disabled>Salva preferiti</button>
+            <button type="button" id="clearSelectedItemsBtn" class="gc-btn gc-btn-secondary btn-xs" data-i18n="clearSelectedBtn" disabled>Deseleziona tutti</button>
+            <button type="button" id="goToTrendBtn" class="gc-btn gc-btn-primary btn-xs" data-i18n="goToTrendBtn" disabled>Analizza Trend nel Tempo &darr;</button>
           </div>
         </div>
 
         <div id="savedPresetsWrap" class="recent-wrap hidden" style="margin-bottom: 12px;">
-          <span class="recent-label">Preferiti salvati:</span>
+          <span class="recent-label" data-i18n="savedPresetsLabel">Preferiti salvati:</span>
           <div id="savedPresetsList" class="recent-chips"></div>
         </div>
 
@@ -442,24 +449,24 @@
             <thead>
               <tr>
                 <th class="check-col">
-                  <input type="checkbox" id="selectAllVisibleCheck" title="Seleziona / deseleziona voci visibili compatibili" aria-label="Seleziona voci visibili compatibili" />
+                  <input type="checkbox" id="selectAllVisibleCheck" data-i18n-title="selectAllTitle" data-i18n-aria-label="selectAllTitle" title="Seleziona / deseleziona voci visibili compatibili" aria-label="Seleziona voci visibili compatibili" />
                 </th>
-                <th class="sortable" data-sort="name">Prodotto / Nome</th>
-                <th class="sortable" data-sort="partNumber">Part Number</th>
-                <th class="sortable" data-sort="unitOfMeasureType">Unità</th>
-                <th class="sortable num-col" data-sort="prepayQuantity">Prepay Qty</th>
-                <th class="sortable num-col" data-sort="usageQuantity">Usage Qty</th>
-                <th class="sortable num-col" data-sort="overageQuantity">Overage Qty</th>
-                <th class="sortable num-col" data-sort="overageCost" title="Costo al partner (overageQty × overagePrice)">Overage &euro; (Partner)</th>
-                <th class="num-col hidden" id="runRateColHeader">Stima Fine Mese</th>
-                <th style="width: 82px; text-align: right;">Azioni</th>
+                <th class="sortable" data-sort="name" data-i18n="colProduct">Prodotto / Nome</th>
+                <th class="sortable" data-sort="partNumber" data-i18n="colPartNumber">Part Number</th>
+                <th class="sortable" data-sort="unitOfMeasureType" data-i18n="colUnit">Unità</th>
+                <th class="sortable num-col" data-sort="prepayQuantity" data-i18n="colPrepayQty">Prepay Qty</th>
+                <th class="sortable num-col" data-sort="usageQuantity" data-i18n="colUsageQty">Usage Qty</th>
+                <th class="sortable num-col" data-sort="overageQuantity" data-i18n="colOverageQty">Overage Qty</th>
+                <th class="sortable num-col" data-sort="overageCost" data-i18n="colOverageCostPartner" data-i18n-title="colOverageCostPartnerTitle" title="Costo al partner (overageQty × overagePrice)">Overage &euro; (Partner)</th>
+                <th class="num-col hidden" id="runRateColHeader" data-i18n="colRunRate">Stima Fine Mese</th>
+                <th style="width: 82px; text-align: right;" data-i18n="colActions">Azioni</th>
               </tr>
             </thead>
             <tbody id="usageTableBody"></tbody>
           </table>
         </div>
 
-        <div id="usageEmptyState" class="empty-state hidden">
+        <div id="usageEmptyState" class="empty-state hidden" data-i18n="emptyUsagesFiltered">
           Nessuna voce di consumo trovata con i filtri selezionati.
         </div>
       </section>
@@ -469,30 +476,30 @@
         <div class="card-header-row">
           <div class="card-title">
             <span class="step-badge">STEP 4</span>
-            Trend Consumi nel Tempo
+            <span data-i18n="step4Title">Trend Consumi nel Tempo</span>
           </div>
           <div class="step3-header-actions">
-            <button type="button" id="exportTrendCsvBtn" class="gc-btn gc-btn-secondary btn-sm" disabled>Esporta CSV Trend</button>
+            <button type="button" id="exportTrendCsvBtn" class="gc-btn gc-btn-secondary btn-sm" data-i18n="exportTrendCsvBtn" disabled>Esporta CSV Trend</button>
           </div>
         </div>
 
         <div class="trend-controls-grid">
           <div class="trend-control-block">
             <div class="trend-block-header">
-              <span class="form-label" style="margin-bottom: 0;">Item selezionati (<span id="trendSelectedCount">0</span>)</span>
+              <span class="form-label" style="margin-bottom: 0;"><span data-i18n="trendSelectedItemsLabel">Item selezionati</span> (<span id="trendSelectedCount">0</span>)</span>
             </div>
             <div id="trendSelectedItemsList" class="trend-item-chips">
-              <span class="helper-text">Seleziona uno o più item nella tabella dello Step 3.</span>
+              <span class="helper-text" data-i18n="trendSelectedEmpty">Seleziona uno o più item nella tabella dello Step 3.</span>
             </div>
           </div>
 
           <div class="trend-control-block">
             <div class="trend-block-header">
-              <span class="form-label" style="margin-bottom: 0;">Periodi da confrontare</span>
+              <span class="form-label" style="margin-bottom: 0;" data-i18n="trendPeriodsLabel">Periodi da confrontare</span>
               <div class="preset-btns">
-                <button type="button" class="gc-btn gc-btn-secondary btn-xs period-preset-btn" data-preset="3">Ultimi 3</button>
-                <button type="button" class="gc-btn gc-btn-secondary btn-xs period-preset-btn" data-preset="6">Ultimi 6</button>
-                <button type="button" class="gc-btn gc-btn-secondary btn-xs period-preset-btn" data-preset="12">Ultimi 12</button>
+                <button type="button" class="gc-btn gc-btn-secondary btn-xs period-preset-btn" data-preset="3" data-i18n="presetLast3">Ultimi 3</button>
+                <button type="button" class="gc-btn gc-btn-secondary btn-xs period-preset-btn" data-preset="6" data-i18n="presetLast6">Ultimi 6</button>
+                <button type="button" class="gc-btn gc-btn-secondary btn-xs period-preset-btn" data-preset="12" data-i18n="presetLast12">Ultimi 12</button>
               </div>
             </div>
             <div id="trendPeriodsCheckboxes" class="period-checkboxes"></div>
@@ -501,9 +508,10 @@
                 type="text"
                 id="customTrendPeriodsInput"
                 class="form-input"
+                data-i18n-placeholder="customPeriodsPlaceholder"
                 placeholder="Periodi aggiuntivi opzionali (es. 12,13,14)"
               />
-              <button type="button" id="loadTrendBtn" class="gc-btn gc-btn-primary">
+              <button type="button" id="loadTrendBtn" class="gc-btn gc-btn-primary" data-i18n="loadTrendBtn">
                 Carica e Confronta Periodi
               </button>
             </div>
@@ -516,45 +524,45 @@
         <div id="trendChartSection" class="trend-chart-section hidden">
           <div class="trend-chart-toolbar">
             <div class="trend-chart-title-group">
-              <h4>Andamento Grafico nel Tempo</h4>
+              <h4 data-i18n="chartTitle">Andamento Grafico nel Tempo</h4>
               <label class="inline-select-label">
-                <span>Tipo:</span>
+                <span data-i18n="chartTypeLabel">Tipo:</span>
                 <select id="trendChartTypeSelect" class="form-select form-select-sm">
-                  <option value="line" selected>Linee</option>
-                  <option value="bar">Barre</option>
+                  <option value="line" selected data-i18n="chartTypeLine">Linee</option>
+                  <option value="bar" data-i18n="chartTypeBar">Barre</option>
                 </select>
               </label>
               <label class="inline-select-label">
-                <span>Metrica:</span>
+                <span data-i18n="chartMetricLabel">Metrica:</span>
                 <select id="trendMetricSelect" class="form-select form-select-sm">
-                  <option value="usage_prepay" selected>Usage Qty (+ Prepay)</option>
-                  <option value="overage_qty">Overage Qty</option>
-                  <option value="overage_cost">Overage &euro; (Partner)</option>
+                  <option value="usage_prepay" selected data-i18n="metricUsagePrepay">Usage Qty (+ Prepay)</option>
+                  <option value="overage_qty" data-i18n="metricOverageQty">Overage Qty</option>
+                  <option value="overage_cost" data-i18n="metricOverageCost">Overage &euro; (Partner)</option>
                 </select>
               </label>
               <label class="inline-select-label">
-                <span>Scala:</span>
+                <span data-i18n="chartScaleLabel">Scala:</span>
                 <select id="trendScaleSelect" class="form-select form-select-sm">
-                  <option value="absolute" selected>Assoluta</option>
-                  <option value="base100">Base 100 (Var. %)</option>
+                  <option value="absolute" selected data-i18n="scaleAbsolute">Assoluta</option>
+                  <option value="base100" data-i18n="scaleBase100">Base 100 (Var. %)</option>
                 </select>
               </label>
               <label class="checkbox-inline" id="prepayToggleWrap">
                 <input type="checkbox" id="showPrepayInChartCheck" checked />
-                <span>Linea Prepay</span>
+                <span data-i18n="togglePrepayLine">Linea Prepay</span>
               </label>
               <label class="checkbox-inline" id="overageAreaToggleWrap">
                 <input type="checkbox" id="showOverageAreaCheck" checked />
-                <span>Area Overage</span>
+                <span data-i18n="toggleOverageArea">Area Overage</span>
               </label>
             </div>
             <div class="trend-chart-export-btns">
-              <button type="button" id="exportChartSvgBtn" class="gc-btn gc-btn-secondary btn-xs">Scarica SVG</button>
-              <button type="button" id="exportChartPngBtn" class="gc-btn gc-btn-secondary btn-xs">Scarica PNG</button>
+              <button type="button" id="exportChartSvgBtn" class="gc-btn gc-btn-secondary btn-xs" data-i18n="exportSvgBtn">Scarica SVG</button>
+              <button type="button" id="exportChartPngBtn" class="gc-btn gc-btn-secondary btn-xs" data-i18n="exportPngBtn">Scarica PNG</button>
             </div>
           </div>
           <div id="trendChartWrap" class="trend-chart-wrap">
-            <div id="trendChartContainer" class="trend-echarts-box" role="img" aria-label="Grafico Apache ECharts andamento consumi nel tempo"></div>
+            <div id="trendChartContainer" class="trend-echarts-box" role="img" data-i18n-aria-label="chartTitle" aria-label="Andamento Grafico nel Tempo"></div>
           </div>
           <div id="trendChartHint" class="helper-text" style="margin-top: 6px;"></div>
         </div>
@@ -562,7 +570,7 @@
         <!-- Visualizzazione Tabellare -->
         <div id="trendTableSection" class="trend-table-section hidden">
           <div class="trend-sub-header">
-            <h4>Tabella Storica Usage Qty &amp; Prepay Qty per Periodo</h4>
+            <h4 data-i18n="trendTableTitle">Tabella Storica Usage Qty &amp; Prepay Qty per Periodo</h4>
           </div>
           <div class="table-wrap">
             <table class="usage-table trend-matrix-table">
@@ -572,7 +580,7 @@
           </div>
         </div>
 
-        <div id="trendEmptyState" class="empty-state">
+        <div id="trendEmptyState" class="empty-state" data-i18n-html="trendEmptyHtml">
           Seleziona almeno un item nello Step 3, scegli i periodi desiderati e clicca <strong>Carica e Confronta Periodi</strong>.
         </div>
       </section>
@@ -583,10 +591,10 @@
   <div id="detailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="detailModalTitle">
     <div class="modal-dialog">
       <div class="modal-header">
-        <h3 id="detailModalTitle">Dettaglio JSON</h3>
+        <h3 id="detailModalTitle" data-i18n="modalDefaultTitle">Dettaglio JSON</h3>
         <div style="display: flex; gap: 8px;">
-          <button type="button" class="gc-btn gc-btn-secondary btn-sm" id="copyModalJsonBtn">Copia JSON</button>
-          <button type="button" class="gc-btn gc-btn-secondary btn-sm" id="closeDetailModalBtn">Chiudi</button>
+          <button type="button" class="gc-btn gc-btn-secondary btn-sm" id="copyModalJsonBtn" data-i18n="modalCopyJsonBtn">Copia JSON</button>
+          <button type="button" class="gc-btn gc-btn-secondary btn-sm" id="closeDetailModalBtn" data-i18n="closeBtn">Chiudi</button>
         </div>
       </div>
       <div class="modal-body" id="detailModalBody"></div>
@@ -596,6 +604,6 @@
   <!-- Contenitore dedicato alla stampa PDF per il Cliente (esclude costi al partner) -->
   <section id="printReport" class="print-report" aria-hidden="true"></section>
 
-  <script src="./app.js?v=20261222-9"></script>
+  <script src="./app.js?v=20261222-10"></script>
 </body>
 </html>

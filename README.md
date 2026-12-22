@@ -19,6 +19,7 @@ Applicazione web statica single-page per consultare il riepilogo di fatturazione
   - **Riepilogo**: metadati, avvertenza sui costi al partner, KPI e riepilogo categorie.
   - **Dettaglio Consumi**: valori numerici nativi, prezzi/costi al partner e colonne Run-Rate (se attive).
   - **Trend Storico**: matrice multi-periodo con variazioni (quando caricato nello Step 4).
+- **Localizzazione IT / EN**: interfaccia, formattazione date/numeri/valute, grafici ECharts, report PDF per il cliente ed export Excel `.xlsx` completamente localizzati in **italiano** e **inglese**. La lingua predefinita viene rilevata automaticamente dal browser (`navigator.languages` / `navigator.language`: `it*` → Italiano, altrimenti Inglese), con selettore manuale `IT / EN` nella topbar persistito in `localStorage`.
 - **Tema scuro / chiaro**: toggle nella topbar con persistenza in `localStorage`, rilevamento iniziale da `prefers-color-scheme` e adattamento automatico di Apache ECharts e degli export SVG/PNG.
 
 ## Autenticazione e Configurazione
@@ -35,6 +36,7 @@ Parametri URL supportati:
 - `clientId` (oppure `client_id`)
 - `region` (oppure `environment` / `env` / `pcEnvironment`, default `mypurecloud.ie`)
 - `scope` (opzionale)
+- `lang` (opzionale: `it` o `en`, sovrascrive la lingua rilevata dal browser)
 - `trustorOrgId` (opzionale, preseleziona il Cliente e carica i dati dopo il login)
 - `billingPeriodIndex` (opzionale)
 
@@ -49,6 +51,7 @@ Permessi Genesys Cloud minimi consigliati:
 .
 ├── index.html                 # Markup principale, CSP, container stampa PDF Cliente
 ├── style.css                  # Tema chiaro/scuro e layout @media print A4
+├── i18n.js                    # Dizionari IT/EN, rilevamento lingua browser e binding DOM
 ├── app.js                     # Logica UI, filtri, Run-Rate, ECharts, PDF Cliente, export XLSX/CSV/JSON
 ├── billing-adapter.js         # Layer adattatore API (isola chiamate e normalizzazione payload)
 ├── shared/

@@ -126,6 +126,32 @@ code {
   background: var(--danger-dark);
 }
 
+.topbar-lang-select {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: var(--radius-md);
+  padding: 7px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.topbar-lang-select:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.topbar-lang-select option {
+  background: #ffffff;
+  color: #111827;
+}
+
+html[data-theme="dark"] .topbar-lang-select option {
+  background: #0f172a;
+  color: #f8fafc;
+}
+
 .status-strip {
   max-width: 1320px;
   margin: 14px auto 0;
