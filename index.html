@@ -16,10 +16,12 @@
       } catch (e) {}
     })();
   </script>
-  <link type="text/css" rel="stylesheet" href="./shared/gc-theme.css?v=20261218-8" />
-  <link type="text/css" rel="stylesheet" href="./style.css?v=20261218-8" />
-  <script src="./shared/gc-auth.js?v=20261218-8"></script>
+  <link type="text/css" rel="stylesheet" href="./shared/gc-theme.css?v=20261222-9" />
+  <link type="text/css" rel="stylesheet" href="./style.css?v=20261222-9" />
+  <script src="./shared/gc-auth.js?v=20261222-9"></script>
   <script src="./vendor/echarts.min.js?v=5.6.0"></script>
+  <script src="./vendor/xlsx.full.min.js?v=0.20.3"></script>
+  <script src="./billing-adapter.js?v=20261222-9"></script>
 </head>
 <body>
   <!-- Header / Topbar (coerente con Genesys Cloud Demo Suite) -->
@@ -276,6 +278,9 @@
             <button type="button" id="nextPeriodBtn" class="gc-btn gc-btn-secondary btn-sm" title="Periodo successivo">
               Periodo Succ. &rarr;
             </button>
+            <button type="button" id="printClientPdfBtn" class="gc-btn gc-btn-primary btn-sm" title="Stampa o salva PDF dei consumi per il cliente (esclude tutti i costi al partner)">
+              Stampa / PDF Cliente
+            </button>
             <button type="button" id="copyShareLinkBtn" class="gc-btn gc-btn-secondary btn-sm" title="Copia link diretto a questo Cliente e periodo">
               Copia Link
             </button>
@@ -327,16 +332,19 @@
             <strong class="kpi-value" id="kpiOverageItems">0</strong>
           </div>
           <div class="kpi-card" id="kpiOverageCostCard">
-            <span class="kpi-label">Totale Overage Stimato</span>
+            <span class="kpi-label">Totale Overage Stimato (Partner)</span>
             <strong class="kpi-value" id="kpiTotalOverageCost">—</strong>
           </div>
         </div>
+        <p class="partner-cost-note">
+          Nota: gli importi economici mostrati in questa vista sono <strong>costi al partner</strong> e non i costi fatturati al cliente finale (che dipendono dal contratto). Il report <strong>Stampa / PDF Cliente</strong> include esclusivamente le quantità di consumo.
+        </p>
 
         <!-- Riepilogo Overage € per Categoria -->
         <div id="groupingSummaryWrap" class="products-wrap hidden" style="margin-top: 16px; margin-bottom: 0;">
           <div class="products-header">
             <div class="products-label">
-              Riepilogo Costi Overage
+              Riepilogo Costi Overage (Partner)
               <span class="products-count-badge" id="groupingSummaryCount">0</span>
             </div>
             <button type="button" id="toggleGroupingSummaryBtn" class="gc-btn gc-btn-secondary btn-xs" aria-expanded="false">
@@ -348,11 +356,11 @@
               <table class="usage-table grouping-table">
                 <thead>
                   <tr>
-                    <th>Grouping</th>
+                    <th>Categoria</th>
                     <th class="num-col">Voci Totali</th>
                     <th class="num-col">Con Consumo</th>
                     <th class="num-col">In Overage</th>
-                    <th class="num-col">Subtotale Overage &euro;</th>
+                    <th class="num-col">Subtotale Overage &euro; (Partner)</th>
                   </tr>
                 </thead>
                 <tbody id="groupingSummaryBody"></tbody>
@@ -371,6 +379,7 @@
             <span class="card-subtitle" id="usagesCountLabel">0 voci</span>
           </div>
           <div class="step3-header-actions">
+            <button type="button" id="exportXlsxBtn" class="gc-btn gc-btn-secondary btn-sm" title="Esporta workbook Excel multi-foglio (include i costi al partner)" disabled>Esporta Excel (.xlsx)</button>
             <button type="button" id="exportCsvBtn" class="gc-btn gc-btn-secondary btn-sm" disabled>Esporta CSV</button>
             <button type="button" id="exportJsonBtn" class="gc-btn gc-btn-secondary btn-sm" disabled>Esporta JSON</button>
           </div>
@@ -379,7 +388,7 @@
         <!-- Filtri client-side -->
         <div id="usageFilterBar" class="filter-bar">
           <div class="filter-item">
-            <input type="text" id="filterTextInput" class="form-input" placeholder="Filtra per nome prodotto, partNumber, grouping, note..." />
+            <input type="text" id="filterTextInput" class="form-input" placeholder="Filtra per nome prodotto, codice, categoria, note..." />
           </div>
           <div class="filter-item">
             <select id="filterGroupSelect" class="form-select">
@@ -441,7 +450,7 @@
                 <th class="sortable num-col" data-sort="prepayQuantity">Prepay Qty</th>
                 <th class="sortable num-col" data-sort="usageQuantity">Usage Qty</th>
                 <th class="sortable num-col" data-sort="overageQuantity">Overage Qty</th>
-                <th class="sortable num-col" data-sort="overageCost">Overage &euro;</th>
+                <th class="sortable num-col" data-sort="overageCost" title="Costo al partner (overageQty × overagePrice)">Overage &euro; (Partner)</th>
                 <th class="num-col hidden" id="runRateColHeader">Stima Fine Mese</th>
                 <th style="width: 82px; text-align: right;">Azioni</th>
               </tr>
@@ -520,7 +529,7 @@
                 <select id="trendMetricSelect" class="form-select form-select-sm">
                   <option value="usage_prepay" selected>Usage Qty (+ Prepay)</option>
                   <option value="overage_qty">Overage Qty</option>
-                  <option value="overage_cost">Overage &euro;</option>
+                  <option value="overage_cost">Overage &euro; (Partner)</option>
                 </select>
               </label>
               <label class="inline-select-label">
@@ -584,6 +593,9 @@
     </div>
   </div>
 
-  <script src="./app.js?v=20261218-8"></script>
+  <!-- Contenitore dedicato alla stampa PDF per il Cliente (esclude costi al partner) -->
+  <section id="printReport" class="print-report" aria-hidden="true"></section>
+
+  <script src="./app.js?v=20261222-9"></script>
 </body>
 </html>
