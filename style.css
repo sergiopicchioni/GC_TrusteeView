@@ -2179,6 +2179,47 @@ html[data-theme="dark"] .gc-pill-offline {
     display: block;
   }
 
+  .pr-multi-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .pr-multi-card {
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 7px 8px;
+    background: #ffffff;
+    break-inside: avoid;
+  }
+
+  .pr-multi-card.is-overage {
+    border-color: #fca5a5;
+    background: #fffafa;
+  }
+
+  .pr-multi-card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #0f172a;
+    margin-bottom: 2px;
+  }
+
+  .pr-multi-card-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    font-size: 9px;
+    color: #475569;
+    margin-bottom: 4px;
+  }
+
   .pr-note {
     font-size: 9.5px;
     color: #475569;

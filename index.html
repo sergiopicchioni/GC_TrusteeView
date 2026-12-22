@@ -16,13 +16,13 @@
       } catch (e) {}
     })();
   </script>
-  <link type="text/css" rel="stylesheet" href="./shared/gc-theme.css?v=20261222-13" />
-  <link type="text/css" rel="stylesheet" href="./style.css?v=20261222-13" />
-  <script src="./shared/gc-auth.js?v=20261222-13"></script>
+  <link type="text/css" rel="stylesheet" href="./shared/gc-theme.css?v=20261222-14" />
+  <link type="text/css" rel="stylesheet" href="./style.css?v=20261222-14" />
+  <script src="./shared/gc-auth.js?v=20261222-14"></script>
   <script src="./vendor/echarts.min.js?v=5.6.0"></script>
   <script src="./vendor/xlsx.full.min.js?v=0.20.3"></script>
-  <script src="./i18n.js?v=20261222-13"></script>
-  <script src="./billing-adapter.js?v=20261222-13"></script>
+  <script src="./i18n.js?v=20261222-14"></script>
+  <script src="./billing-adapter.js?v=20261222-14"></script>
 </head>
 <body>
   <!-- Header / Topbar (coerente con Genesys Cloud Demo Suite) -->
@@ -681,6 +681,9 @@
               <span class="card-subtitle" id="multiResultsSummary"></span>
             </div>
             <div class="step3-header-actions">
+              <button type="button" id="printMultiPdfBtn" class="gc-btn gc-btn-primary btn-sm" data-i18n="printMultiPdfBtn" data-i18n-title="printMultiPdfTitle" title="Stampa o salva PDF portfolio consumi (esclude i costi al partner)" disabled>
+                Stampa / PDF Portfolio
+              </button>
               <button type="button" id="exportMultiXlsxBtn" class="gc-btn gc-btn-secondary btn-sm" data-i18n="exportXlsxBtn" disabled>
                 Esporta Excel (.xlsx)
               </button>
@@ -769,6 +772,6 @@
   <!-- Contenitore dedicato alla stampa PDF per il Cliente (esclude costi al partner) -->
   <section id="printReport" class="print-report" aria-hidden="true"></section>
 
-  <script src="./app.js?v=20261222-13"></script>
+  <script src="./app.js?v=20261222-14"></script>
 </body>
 </html>

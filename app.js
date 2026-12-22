@@ -1510,7 +1510,7 @@
       });
     }
     wrap.innerHTML = '';
-    for (let i = 0; i < 12; i += 1) {
+    for (let i = 0; i <= 12; i += 1) {
       const label = document.createElement('label');
       label.className = 'period-check-pill';
       label.innerHTML = `
@@ -2998,7 +2998,7 @@
       });
     }
     wrap.innerHTML = '';
-    for (let i = 0; i < 12; i += 1) {
+    for (let i = 0; i <= 12; i += 1) {
       const label = document.createElement('label');
       label.className = 'period-check-pill';
       label.innerHTML = `
@@ -3273,6 +3273,7 @@
 
     $('multiResultsCard').classList.remove('hidden');
     $('exportMultiXlsxBtn').disabled = state.multiClientResults.length === 0;
+    $('printMultiPdfBtn').disabled = state.multiClientResults.length === 0;
     renderMultiResultsGrid();
   }
 
@@ -3375,21 +3376,12 @@
     };
   }
 
-  function renderMultiResultsGrid() {
-    const grid = $('multiChartsGrid');
-    const emptyEl = $('multiEmptyResults');
-    if (!grid) return;
-
-    disposeAllMultiCharts();
-
+  function getFilteredSortedMultiResults() {
     const search = ($('multiCardSearchInput')?.value || '').trim().toLowerCase();
     const onlyOverage = $('multiOnlyOverageCheck')?.checked;
     const sortBy = $('multiSortSelect')?.value || 'criticality';
-    const showPrepay = $('multiShowPrepayCheck')?.checked ?? true;
-    const showOverageArea = $('multiShowOverageAreaCheck')?.checked ?? true;
-    const dark = isDarkTheme();
 
-    let list = state.multiClientResults.filter((r) => {
+    const list = state.multiClientResults.filter((r) => {
       if (onlyOverage && !r.hasOverage) return false;
       if (search) {
         const hay = `${r.clientName} ${r.licenseTag}`.toLowerCase();
@@ -3414,11 +3406,29 @@
       return a.clientName.localeCompare(b.clientName, i18n.getLang());
     });
 
+    return list;
+  }
+
+  function renderMultiResultsGrid() {
+    const grid = $('multiChartsGrid');
+    const emptyEl = $('multiEmptyResults');
+    if (!grid) return;
+
+    disposeAllMultiCharts();
+
+    const showPrepay = $('multiShowPrepayCheck')?.checked ?? true;
+    const showOverageArea = $('multiShowOverageAreaCheck')?.checked ?? true;
+    const dark = isDarkTheme();
+    const list = getFilteredSortedMultiResults();
+
     const overageClientsCount = list.filter((r) => r.hasOverage).length;
     $('multiResultsSummary').textContent = t('multiResultsSummary', {
       shown: list.length,
       overage: overageClientsCount
     });
+    if ($('printMultiPdfBtn')) {
+      $('printMultiPdfBtn').disabled = list.length === 0;
+    }
 
     if (list.length === 0) {
       grid.classList.add('hidden');
@@ -3608,6 +3618,192 @@
     XLSX.writeFile(wb, `clients_multi_portfolio.xlsx`);
   }
 
+  function renderMultiPrintChartDataUrl(periods, series, showPrepay, showOverageArea) {
+    if (!window.echarts || !periods.length || !series.length) return '';
+    const width = 460;
+    const height = 200;
+    const tempDiv = document.createElement('div');
+    tempDiv.style.cssText = `position:fixed;left:-99999px;top:0;width:${width}px;height:${height}px;`;
+    document.body.appendChild(tempDiv);
+
+    try {
+      const chart = window.echarts.init(tempDiv, null, { renderer: 'canvas', width, height });
+      const opt = buildMiniChartOption(periods, series, showPrepay, showOverageArea, false);
+      opt.animation = false;
+      opt.animationDuration = 0;
+      opt.backgroundColor = '#ffffff';
+      chart.setOption(opt, true);
+      const dataUrl = chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#ffffff' });
+      chart.dispose();
+      return dataUrl;
+    } catch {
+      return '';
+    } finally {
+      document.body.removeChild(tempDiv);
+    }
+  }
+
+  async function prepareAndPrintMultiReport() {
+    const list = getFilteredSortedMultiResults();
+    if (list.length === 0) {
+      showAlert(t('printMultiNeedData'), 'warning');
+      return;
+    }
+
+    const familyKey = $('multiFamilySelect').value;
+    const familyLabel = familyKey === 'cx_licenses'
+      ? t('multiFamilyCx')
+      : ($('multiCustomQueryInput').value.trim() || t('multiFamilyCustom'));
+    const generatedAt = new Date().toLocaleString(i18n.getLocale(), {
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
+    });
+
+    const periods = state.multiPeriodsLoaded;
+    const firstP = periods[0];
+    const lastP = periods[periods.length - 1];
+    const periodRange = periods.length > 0
+      ? `${firstP.label} → ${lastP.label}`
+      : t('overviewPeriodFallback');
+
+    const showPrepay = $('multiShowPrepayCheck')?.checked ?? true;
+    const showOverageArea = $('multiShowOverageAreaCheck')?.checked ?? true;
+
+    const matchedClientsCount = list.filter((r) => r.series.length > 0).length;
+    const overageClientsCount = list.filter((r) => r.hasOverage).length;
+
+    const cardsHtml = list.map((res) => {
+      const usageStr = res.latestUsage !== null ? formatNumber(res.latestUsage) : '—';
+      const prepayStr = res.latestPrepay !== null ? formatNumber(res.latestPrepay) : '—';
+      const deltaStr = res.deltaPct !== null
+        ? ` (${res.deltaPct > 0 ? '+' : ''}${res.deltaPct.toFixed(1)}%)`
+        : '';
+      const imgUrl = res.series.length > 0
+        ? renderMultiPrintChartDataUrl(periods, res.series, showPrepay, showOverageArea)
+        : '';
+      const chartHtml = imgUrl
+        ? `<img class="pr-chart-img" src="${imgUrl}" alt="${escapeHtml(res.clientName)}" />`
+        : `<div class="pr-note">${escapeHtml(t('multiNoMatchBadge'))}</div>`;
+
+      return `
+        <div class="pr-multi-card${res.hasOverage ? ' is-overage' : ''}">
+          <div class="pr-multi-card-head">
+            <span>${escapeHtml(res.clientName)}</span>
+            ${res.hasOverage ? `<span class="pr-ov-badge">${escapeHtml(t('overageBadgeShort'))} ${escapeHtml(formatNumber(res.latestOverage))}</span>` : ''}
+          </div>
+          <div class="pr-multi-card-meta">
+            <span>${escapeHtml(res.licenseTag)}</span>
+            <span><strong>${escapeHtml(usageStr)}</strong> / ${escapeHtml(prepayStr)}${escapeHtml(deltaStr)}</span>
+          </div>
+          ${chartHtml}
+        </div>
+      `;
+    }).join('');
+
+    const pHeaders = periods.map((p) => `<th class="num">${escapeHtml(p.label)}</th>`).join('');
+    const tableRowsHtml = list.map((res) => {
+      if (res.series.length === 0) {
+        return `
+          <tr>
+            <td><strong>${escapeHtml(res.clientName)}</strong></td>
+            <td>${escapeHtml(t('multiNoMatchBadge'))}</td>
+            <td>—</td>
+            ${periods.map(() => '<td class="num">—</td>').join('')}
+            <td class="num">—</td>
+          </tr>
+        `;
+      }
+      return res.series.map((s) => {
+        const pCells = s.points.map((pt) => {
+          if (!pt.found) return '<td class="num">—</td>';
+          const ov = pt.overageQty > 0 ? ` <span class="pr-ov-badge">${escapeHtml(t('overageBadgeShort'))}</span>` : '';
+          return `<td class="num"><strong>${escapeHtml(formatNumber(pt.usageQty))}</strong>${ov}<div class="pr-sub">${escapeHtml(t('tooltipPrepay'))}: ${escapeHtml(formatNumber(pt.prepayQty))}</div></td>`;
+        }).join('');
+        const found = s.points.filter((pt) => pt.found);
+        let delta = '—';
+        if (found.length >= 2) {
+          const diff = found[found.length - 1].usageQty - found[0].usageQty;
+          const pct = found[0].usageQty !== 0 ? ` (${diff > 0 ? '+' : ''}${((diff / found[0].usageQty) * 100).toFixed(1)}%)` : '';
+          delta = `${diff > 0 ? '+' : ''}${formatNumber(diff)}${pct}`;
+        }
+        return `
+          <tr class="${res.hasOverage ? 'is-overage' : ''}">
+            <td><strong>${escapeHtml(res.clientName)}</strong></td>
+            <td>${escapeHtml(s.meta.name)}</td>
+            <td>${escapeHtml(s.meta.unitOfMeasureType || '—')}</td>
+            ${pCells}
+            <td class="num"><strong>${escapeHtml(delta)}</strong></td>
+          </tr>
+        `;
+      }).join('');
+    }).join('');
+
+    const reportEl = $('printReport');
+    reportEl.innerHTML = `
+      <div class="pr-header">
+        <div>
+          <div class="pr-title">${escapeHtml(t('printMultiTitle'))}</div>
+          <div class="pr-subtitle">${escapeHtml(t('printMultiFamilyPrefix', { family: familyLabel }))}</div>
+        </div>
+        <div class="pr-header-meta">
+          <div><strong>${escapeHtml(t('printPeriodLabel'))}</strong> ${escapeHtml(periodRange)}</div>
+          <div><strong>${escapeHtml(t('printGeneratedLabel'))}</strong> ${escapeHtml(generatedAt)}</div>
+        </div>
+      </div>
+
+      <div class="pr-section">
+        <div class="pr-kpi-grid">
+          <div class="pr-kpi-card">
+            <span class="pr-kpi-label">${escapeHtml(t('printMultiKpiClients'))}</span>
+            <strong class="pr-kpi-value">${escapeHtml(formatNumber(list.length))}</strong>
+          </div>
+          <div class="pr-kpi-card">
+            <span class="pr-kpi-label">${escapeHtml(t('printMultiKpiMatched'))}</span>
+            <strong class="pr-kpi-value">${escapeHtml(formatNumber(matchedClientsCount))}</strong>
+          </div>
+          <div class="pr-kpi-card ${overageClientsCount > 0 ? 'is-alert' : ''}">
+            <span class="pr-kpi-label">${escapeHtml(t('printMultiKpiOverage'))}</span>
+            <strong class="pr-kpi-value">${escapeHtml(formatNumber(overageClientsCount))}</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="pr-section">
+        <div class="pr-section-title">${escapeHtml(t('printTrendTitle'))}</div>
+        <div class="pr-multi-grid">${cardsHtml}</div>
+      </div>
+
+      <div class="pr-section">
+        <div class="pr-section-title">${escapeHtml(t('trendTableTitle'))}</div>
+        <table class="pr-table">
+          <thead>
+            <tr>
+              <th>${escapeHtml(t('printMultiColClient'))}</th>
+              <th>${escapeHtml(t('printTrendColItem'))}</th>
+              <th>${escapeHtml(t('trendTableColUnit'))}</th>
+              ${pHeaders}
+              <th class="num">${escapeHtml(t('trendTableColDelta'))}</th>
+            </tr>
+          </thead>
+          <tbody>${tableRowsHtml}</tbody>
+        </table>
+      </div>
+
+      <div class="pr-footer">
+        <span>${escapeHtml(t('printMultiFooterLeft'))}</span>
+        <span>${escapeHtml(t('printFooterRight'))}</span>
+      </div>
+    `;
+
+    const chartImgs = Array.from(reportEl.querySelectorAll('.pr-chart-img')).filter((img) => !img.complete);
+    if (chartImgs.length > 0) {
+      await Promise.all(chartImgs.map((img) => new Promise((resolve) => {
+        img.onload = resolve;
+        img.onerror = resolve;
+      })));
+    }
+    window.print();
+  }
+
   // =========================================================================
   // EVENT LISTENERS
   // =========================================================================
@@ -3793,6 +3989,7 @@
     $('multiShowPrepayCheck').addEventListener('change', renderMultiResultsGrid);
     $('multiShowOverageAreaCheck').addEventListener('change', renderMultiResultsGrid);
     $('exportMultiXlsxBtn').addEventListener('click', exportMultiXlsx);
+    $('printMultiPdfBtn').addEventListener('click', prepareAndPrintMultiReport);
 
     $('closeMultiChartModalBtn').addEventListener('click', closeMultiChartModal);
     $('multiModalPngBtn').addEventListener('click', exportMultiModalPng);

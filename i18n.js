@@ -398,7 +398,17 @@
       multiCardExpandHint: 'Clicca per ingrandire',
       multiOpenSingleBtn: 'Apri dettaglio Cliente',
       multiXlsxSheet: 'Multi-Cliente',
-      multiXlsxItemCol: 'Voce / Licenza'
+      multiXlsxItemCol: 'Voce / Licenza',
+      printMultiPdfBtn: 'Stampa / PDF Portfolio',
+      printMultiPdfTitle: 'Stampa o salva PDF dei consumi multi-cliente (esclude tutti i costi al partner)',
+      printMultiNeedData: 'Carica prima l\'analisi multi-cliente prima di stampare.',
+      printMultiTitle: 'Report Portfolio Consumi Genesys Cloud',
+      printMultiFamilyPrefix: 'Famiglia / Analisi: {family}',
+      printMultiKpiClients: 'Clienti Analizzati',
+      printMultiKpiMatched: 'Clienti con Voci Rilevate',
+      printMultiKpiOverage: 'Clienti in Overage',
+      printMultiColClient: 'Cliente',
+      printMultiFooterLeft: 'Genesys Cloud Clients Billing Explorer — Report portfolio multi-cliente'
     },
 
     en: {
@@ -790,7 +800,17 @@
       multiCardExpandHint: 'Click to enlarge',
       multiOpenSingleBtn: 'Open Client Details',
       multiXlsxSheet: 'Multi-Client',
-      multiXlsxItemCol: 'Item / License'
+      multiXlsxItemCol: 'Item / License',
+      printMultiPdfBtn: 'Print / Portfolio PDF',
+      printMultiPdfTitle: 'Print or save a multi-client usage PDF (excludes all partner costs)',
+      printMultiNeedData: 'Load the multi-client analysis before printing.',
+      printMultiTitle: 'Genesys Cloud Portfolio Usage Report',
+      printMultiFamilyPrefix: 'Family / Analysis: {family}',
+      printMultiKpiClients: 'Analyzed Clients',
+      printMultiKpiMatched: 'Clients with Matching Items',
+      printMultiKpiOverage: 'Clients in Overage',
+      printMultiColClient: 'Client',
+      printMultiFooterLeft: 'Genesys Cloud Clients Billing Explorer — Multi-client portfolio report'
     }
   };
 
