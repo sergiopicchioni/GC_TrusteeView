@@ -883,7 +883,9 @@
     const curPeriodNum = state.billingPeriodIndex === '' ? 0 : Number(state.billingPeriodIndex);
     $('nextPeriodBtn').disabled = !Number.isFinite(curPeriodNum) || curPeriodNum <= 0;
 
-    // Metadati dinamici (mostra i campi valorizzati nella risposta)
+    // Metadati dinamici (mostra i campi valorizzati nella risposta; inizio/fine periodo sono già nell'intestazione)
+    const rampStart = ov.rampPeriodStartDate || ov.rampStartDate;
+    const rampEnd = ov.rampPeriodEndDate || ov.rampEndDate;
     const knownMetaDefs = [
       { label: t('metaSummaryId'), value: ov.id, mono: true },
       { label: t('metaClientId'), value: ov.organization?.id || state.selectedTrustorId, mono: true },
@@ -891,24 +893,19 @@
       { label: t('metaSubType'), value: ov.subscriptionType },
       { label: t('metaCurrency'), value: ov.currency },
       { label: t('metaMinMonthlyPartner'), value: ov.minimumMonthlyAmount !== undefined ? formatCurrency(ov.minimumMonthlyAmount, ov.currency) : undefined },
-      { label: t('metaPeriodStart'), value: startRaw ? formatDateTime(startRaw) : undefined },
-      { label: t('metaPeriodEnd'), value: endRaw ? formatDateTime(endRaw) : undefined },
       { label: t('metaContractStart'), value: ov.contractEffectiveDate ? formatDateOnly(ov.contractEffectiveDate) : undefined },
       { label: t('metaContractAmend'), value: ov.contractAmendmentDate ? formatDateOnly(ov.contractAmendmentDate) : undefined },
       { label: t('metaContractEnd'), value: ov.contractEndDate ? formatDateOnly(ov.contractEndDate) : undefined },
-      {
-        label: t('metaRampPeriod'),
-        value: ov.inRampPeriod !== undefined
-          ? `${ov.inRampPeriod ? t('yes') : t('no')}${ov.rampPeriodStartDate || ov.rampPeriodEndDate ? ` (${formatDateOnly(ov.rampPeriodStartDate)} → ${formatDateOnly(ov.rampPeriodEndDate)})` : ''}`
-          : undefined
-      }
+      { label: t('metaRampPeriod'), value: ov.inRampPeriod !== undefined ? (ov.inRampPeriod ? t('yes') : t('no')) : undefined },
+      { label: t('metaRampStart'), value: rampStart ? formatDateOnly(rampStart) : undefined },
+      { label: t('metaRampEnd'), value: rampEnd ? formatDateOnly(rampEnd) : undefined }
     ];
 
     const handledKeys = new Set([
       'id', 'name', 'organization', 'subscriptionType', 'currency', 'minimumMonthlyAmount',
       'billingPeriodStartDate', 'billingPeriodEndDate', 'startDate', 'endDate',
       'contractEffectiveDate', 'contractAmendmentDate', 'contractEndDate',
-      'inRampPeriod', 'rampPeriodStartDate', 'rampPeriodEndDate',
+      'inRampPeriod', 'rampPeriodStartDate', 'rampPeriodEndDate', 'rampStartDate', 'rampEndDate',
       'status', 'enabledProducts', 'usages', 'selfUri'
     ]);
 
@@ -2439,19 +2436,16 @@
     });
 
     // Metadati solo non economici (esclusi minimumMonthlyAmount, valuta e prezzi)
+    const rampStart = ov.rampPeriodStartDate || ov.rampStartDate;
+    const rampEnd = ov.rampPeriodEndDate || ov.rampEndDate;
     const nonEconomicMeta = [
       { label: t('printMetaStatus'), value: ov.status },
       { label: t('printMetaSubType'), value: ov.subscriptionType },
-      { label: t('printMetaPeriodStart'), value: startRaw ? formatDateTime(startRaw) : '' },
-      { label: t('printMetaPeriodEnd'), value: endRaw ? formatDateTime(endRaw) : '' },
       { label: t('printMetaContractStart'), value: ov.contractEffectiveDate ? formatDateOnly(ov.contractEffectiveDate) : '' },
       { label: t('printMetaContractEnd'), value: ov.contractEndDate ? formatDateOnly(ov.contractEndDate) : '' },
-      {
-        label: t('printMetaRamp'),
-        value: ov.inRampPeriod !== undefined
-          ? `${ov.inRampPeriod ? t('yes') : t('no')}${ov.rampPeriodStartDate || ov.rampPeriodEndDate ? ` (${formatDateOnly(ov.rampPeriodStartDate)} → ${formatDateOnly(ov.rampPeriodEndDate)})` : ''}`
-          : ''
-      }
+      { label: t('printMetaRamp'), value: ov.inRampPeriod !== undefined ? (ov.inRampPeriod ? t('yes') : t('no')) : '' },
+      { label: t('metaRampStart'), value: rampStart ? formatDateOnly(rampStart) : '' },
+      { label: t('metaRampEnd'), value: rampEnd ? formatDateOnly(rampEnd) : '' }
     ].filter((m) => m.value);
 
     const showRunRate = $('showRunRateCheck').checked;
