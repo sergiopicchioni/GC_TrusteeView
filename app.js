@@ -134,15 +134,58 @@
     return formatNumber(n);
   }
 
-  function copyToClipboard(text, label) {
+  function legacyCopyText(text) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return Boolean(ok);
+    } catch {
+      return false;
+    }
+  }
+
+  function openCopyFallbackModal(label, text) {
+    state.modalJsonPayload = null;
+    $('copyModalJsonBtn').classList.add('hidden');
+    $('detailModalTitle').textContent = t('clipboardManualTitle', { label });
+    const body = $('detailModalBody');
+    body.innerHTML = `
+      <p class="helper-text" style="margin-bottom: 10px;">${escapeHtml(t('clipboardManualHint'))}</p>
+      <textarea class="form-input mono" rows="4" readonly style="width:100%;resize:vertical;"></textarea>
+    `;
+    const ta = body.querySelector('textarea');
+    ta.value = text;
+    $('detailModal').classList.remove('hidden');
+    setTimeout(() => {
+      ta.focus();
+      ta.select();
+    }, 0);
+  }
+
+  async function copyToClipboard(text, label) {
     if (!text) return;
     if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(text)
-        .then(() => showAlert(t('clipboardOk', { label }), 'success'))
-        .catch(() => showAlert(t('clipboardErr', { label }), 'warning'));
-    } else {
-      showAlert(t('clipboardUnavailable'), 'warning');
+      try {
+        await navigator.clipboard.writeText(text);
+        showAlert(t('clipboardOk', { label }), 'success');
+        return;
+      } catch {
+        // Fallback sotto (es. Permissions Policy in iframe)
+      }
     }
+    if (legacyCopyText(text)) {
+      showAlert(t('clipboardOk', { label }), 'success');
+      return;
+    }
+    openCopyFallbackModal(label, text);
   }
 
   function loadLocalJson(key, fallback) {
@@ -2703,6 +2746,7 @@
   // =========================================================================
   function openJsonModal(title, payload) {
     state.modalJsonPayload = payload;
+    $('copyModalJsonBtn').classList.remove('hidden');
     $('detailModalTitle').textContent = title;
     $('detailModalBody').innerHTML = `<pre class="json-pre">${escapeHtml(JSON.stringify(payload, null, 2))}</pre>`;
     $('detailModal').classList.remove('hidden');
