@@ -14,6 +14,7 @@ Applicazione web statica single-page per consultare il riepilogo di fatturazione
 
 ## Funzionalità Trasversali
 
+- **Confronto Multi-Cliente (Tab `Confronto Multi-Cliente`)**: seleziona più Clienti (con filtro, *Tutti/Nessuno/Recenti*) e più periodi per analizzare in parallelo la famiglia **Licenze CX** (riconoscimento automatico di `CX 1 / CX 2 / CX 3`, `Named` e `Concurrent`, o ricerca personalizzata su altri item). Mostra una griglia compatta (3–4 card per riga) ordinabile per **criticità / overage**, variazione % o nome, con pop-up ingrandito al clic, passaggio diretto al dettaglio del singolo Cliente ed export Excel `.xlsx`.
 - **Stampa / PDF per il Cliente**: impaginazione A4 dedicata (`@media print`, sempre in tema chiaro) che esclude topbar, controlli, prezzi, minimo mensile e costi al partner; include unicamente KPI quantitativi, tabella consumi, eventuale stima Run-Rate in quantità e grafico PNG ad alta risoluzione (se sul grafico era selezionata la metrica economica, viene rigenerato automaticamente con `Usage Qty (+ Prepay)`).
 - **Export Excel `.xlsx` multi-foglio**: generato interamente lato browser con **SheetJS 0.20.3** locale (`./vendor/xlsx.full.min.js`), composto da:
   - **Riepilogo**: metadati, avvertenza sui costi al partner, KPI e riepilogo categorie.

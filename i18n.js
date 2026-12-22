@@ -59,7 +59,10 @@
       authLoggedOut: 'Sessione disconnessa.',
       authProfileError: 'Connesso, ma impossibile leggere profilo utente: {msg}',
 
-      // Stepper
+      // Stepper & Tabs
+      workspaceTabsAria: 'Modalità di analisi',
+      tabSingleClient: 'Singolo Cliente',
+      tabMultiClient: 'Confronto Multi-Cliente',
       stepperAria: 'Flusso consultazione Clients Billing',
       step1Name: 'Seleziona Cliente',
       step1Desc: 'Cliente e periodo',
@@ -357,7 +360,45 @@
       xlsxDetRunRateOvQty: 'Stima Overage Qty',
       xlsxDetRunRateOvPartner: 'Stima Overage (Partner)',
       xlsxTrendDelta: 'Variazione Usage',
-      xlsxTrendDeltaPct: 'Variazione %'
+      xlsxTrendDeltaPct: 'Variazione %',
+
+      // Tab 2: Multi-Client Portfolio
+      multiBadge: 'PORTFOLIO',
+      multiSetupTitle: 'Confronto Consumi Multi-Cliente',
+      multiClientsSelectedOne: '1 cliente selezionato',
+      multiClientsSelectedMany: '{count} clienti selezionati',
+      multiClientsLabel: 'Clienti da confrontare',
+      multiSelectAllBtn: 'Tutti',
+      multiClearAllBtn: 'Nessuno',
+      multiSelectRecentBtn: 'Recenti',
+      multiNoClientsLoaded: 'Nessun cliente disponibile.',
+      multiFamilyLabel: 'Famiglia / Item da analizzare',
+      multiFamilyCx: 'Licenze CX (CX 1 / CX 2 / CX 3 · Named & Concurrent)',
+      multiFamilyCustom: 'Ricerca personalizzata (nome / Part Number)...',
+      multiCustomQueryPlaceholder: 'Es. AI, Bot, Voice, Communicate, PC-170...',
+      multiLoadBtn: 'Carica Analisi Multi-Cliente',
+      multiCancelBtn: 'Annulla',
+      multiNeedClient: 'Seleziona almeno un Cliente da analizzare.',
+      multiNeedPeriod: 'Seleziona almeno un periodo da confrontare.',
+      multiNeedCustomQuery: 'Inserisci un testo o Part Number da cercare.',
+      multiProgressText: 'Caricamento dati: {done}/{total} richieste...',
+      multiDoneStatus: 'Analizzati {clients} clienti ({reqs} periodi{errors}).',
+      multiCancelledStatus: 'Caricamento annullato ({done}/{total} richieste).',
+      multiResultsTitle: 'Andamento per Cliente',
+      multiResultsSummary: '{shown} clienti · {overage} in overage',
+      multiCardSearchPlaceholder: 'Filtra card per cliente o licenza...',
+      multiSortLabel: 'Ordina:',
+      multiSortCriticality: 'Criticità / Overage prima',
+      multiSortDeltaDesc: 'Variazione % decrescente',
+      multiSortUsageDesc: 'Usage decrescente',
+      multiSortNameAsc: 'Nome Cliente (A–Z)',
+      multiOnlyOverage: 'Solo in overage',
+      multiEmptyResults: 'Nessun cliente trovato per i criteri selezionati.',
+      multiNoMatchBadge: 'Nessuna voce rilevata',
+      multiCardExpandHint: 'Clicca per ingrandire',
+      multiOpenSingleBtn: 'Apri dettaglio Cliente',
+      multiXlsxSheet: 'Multi-Cliente',
+      multiXlsxItemCol: 'Voce / Licenza'
     },
 
     en: {
@@ -410,7 +451,10 @@
       authLoggedOut: 'Signed out.',
       authProfileError: 'Connected, but unable to read user profile: {msg}',
 
-      // Stepper
+      // Stepper & Tabs
+      workspaceTabsAria: 'Analysis modes',
+      tabSingleClient: 'Single Client',
+      tabMultiClient: 'Multi-Client Comparison',
       stepperAria: 'Clients Billing workflow',
       step1Name: 'Select Client',
       step1Desc: 'Client and period',
@@ -708,7 +752,45 @@
       xlsxDetRunRateOvQty: 'Est. Overage Qty',
       xlsxDetRunRateOvPartner: 'Est. Overage (Partner)',
       xlsxTrendDelta: 'Usage Change',
-      xlsxTrendDeltaPct: 'Change %'
+      xlsxTrendDeltaPct: 'Change %',
+
+      // Tab 2: Multi-Client Portfolio
+      multiBadge: 'PORTFOLIO',
+      multiSetupTitle: 'Multi-Client Usage Comparison',
+      multiClientsSelectedOne: '1 client selected',
+      multiClientsSelectedMany: '{count} clients selected',
+      multiClientsLabel: 'Clients to compare',
+      multiSelectAllBtn: 'All',
+      multiClearAllBtn: 'None',
+      multiSelectRecentBtn: 'Recent',
+      multiNoClientsLoaded: 'No clients available.',
+      multiFamilyLabel: 'Family / Item to analyze',
+      multiFamilyCx: 'CX Licenses (CX 1 / CX 2 / CX 3 · Named & Concurrent)',
+      multiFamilyCustom: 'Custom search (name / Part Number)...',
+      multiCustomQueryPlaceholder: 'e.g. AI, Bot, Voice, Communicate, PC-170...',
+      multiLoadBtn: 'Load Multi-Client Analysis',
+      multiCancelBtn: 'Cancel',
+      multiNeedClient: 'Select at least one Client to analyze.',
+      multiNeedPeriod: 'Select at least one period to compare.',
+      multiNeedCustomQuery: 'Enter a product name or Part Number to search.',
+      multiProgressText: 'Loading data: {done}/{total} requests...',
+      multiDoneStatus: 'Analyzed {clients} clients ({reqs} period calls{errors}).',
+      multiCancelledStatus: 'Loading cancelled ({done}/{total} requests).',
+      multiResultsTitle: 'Trend by Client',
+      multiResultsSummary: '{shown} clients · {overage} in overage',
+      multiCardSearchPlaceholder: 'Filter cards by client or license...',
+      multiSortLabel: 'Sort:',
+      multiSortCriticality: 'Criticality / Overage first',
+      multiSortDeltaDesc: 'Change % descending',
+      multiSortUsageDesc: 'Usage descending',
+      multiSortNameAsc: 'Client Name (A–Z)',
+      multiOnlyOverage: 'Overage only',
+      multiEmptyResults: 'No clients match the selected criteria.',
+      multiNoMatchBadge: 'No matching item',
+      multiCardExpandHint: 'Click to enlarge',
+      multiOpenSingleBtn: 'Open Client Details',
+      multiXlsxSheet: 'Multi-Client',
+      multiXlsxItemCol: 'Item / License'
     }
   };
 

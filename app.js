@@ -56,6 +56,15 @@
     trendLoading: false,
     lastTrendStatus: null,
     chartEntries: new Map(),      // unit -> { unit, instance, theme, option, periods, series, boxEl, countEl, titleEl, svgBtn, pngBtn }
+    activeTab: 'single',          // 'single' | 'multi'
+    multiSelectedClientIds: new Set(),
+    multiPeriodsLoaded: [],       // [{ index, label, startRaw, endRaw }]
+    multiClientResults: [],       // [{ clientId, clientName, licenseTag, series, latestUsage, latestPrepay, latestOverage, hasOverage, deltaDiff, deltaPct, maxRatio }]
+    multiChartEntries: new Map(), // clientId -> { instance, theme }
+    multiModalChartInstance: null,
+    multiModalClientId: '',
+    multiLoading: false,
+    multiCancelRequested: false,
     modalJsonPayload: null
   };
 
@@ -312,6 +321,16 @@
     state.trendPeriodsLoaded = [];
     state.lastTrendStatus = null;
     disposeAllTrendCharts();
+    state.multiCancelRequested = true;
+    state.multiLoading = false;
+    state.multiSelectedClientIds.clear();
+    state.multiPeriodsLoaded = [];
+    state.multiClientResults = [];
+    disposeAllMultiCharts();
+    closeMultiChartModal();
+    switchWorkspaceTab('single');
+    $('multiResultsCard').classList.add('hidden');
+    $('multiProgressWrap').classList.add('hidden');
     $('step2Card').classList.add('hidden');
     $('step3Card').classList.add('hidden');
     $('trendCard').classList.add('hidden');
@@ -371,6 +390,12 @@
     }
     if (reRenderChart && state.trendPeriodsLoaded.length > 0 && state.selectedItemKeys.size > 0) {
       renderTrendVisuals();
+    }
+    if (reRenderChart && state.multiClientResults.length > 0) {
+      renderMultiResultsGrid();
+      if (state.multiModalClientId && !$('multiChartModal').classList.contains('hidden')) {
+        openMultiChartModal(state.multiModalClientId);
+      }
     }
   }
 
@@ -452,6 +477,19 @@
     if (state.trendPeriodsLoaded.length > 0) {
       renderTrendVisuals();
     }
+
+    renderMultiPeriodCheckboxes(true);
+    updateMultiSelectedClientsCount();
+    renderMultiClientChecklist();
+    if (state.multiClientResults.length > 0) {
+      state.multiPeriodsLoaded.forEach((p) => {
+        p.label = buildShortPeriodLabel(p.index, p.startRaw, p.endRaw);
+      });
+      renderMultiResultsGrid();
+      if (state.multiModalClientId && !$('multiChartModal').classList.contains('hidden')) {
+        openMultiChartModal(state.multiModalClientId);
+      }
+    }
   }
 
   async function initApp() {
@@ -459,6 +497,9 @@
     initTheme();
     renderTrendPeriodCheckboxes(false);
     setTrendPeriodPreset(6);
+    renderMultiPeriodCheckboxes(false);
+    setMultiPeriodPreset(6);
+    updateMultiSelectedClientsCount();
     $('usagesCountLabel').textContent = t('countItemsShort', { count: 0 });
     $('selectedItemsCount').textContent = t('selectedCountMany', { count: 0 });
     bindEvents();
@@ -529,9 +570,11 @@
         state.clientsLoadState = 'loaded';
         $('trustorHelperText').textContent = t('step1Helper');
       }
+      renderMultiClientChecklist();
     } catch (err) {
       state.trustors = [];
       state.clientsLoadState = 'error';
+      renderMultiClientChecklist();
       select.innerHTML = `<option value="">${escapeHtml(t('clientsUnavailableOption'))}</option>`;
       pill.textContent = t('pillClientsUnavailable');
       const hint = err.status === 403
@@ -2835,6 +2878,737 @@
   }
 
   // =========================================================================
+  // TAB 2: CONFRONTO MULTI-CLIENTE (PORTFOLIO LICENZE CX)
+  // =========================================================================
+  const CX_INCLUDE_RE = /\b(?:genesys\s+cloud(?:\s+cx)?|purecloud)\s*[1234]\b/i;
+  const CX_EXCLUDE_RE = /\b(?:add-?on|wem|outbound|workforce|quality|speech|bot|recording|storage|minutes?|tokens?|ai\s+experience|copilot)\b/i;
+  const NON_SEAT_UNIT_RE = /\b(?:minute|second|hour|byte|kb|mb|gb|tb|kilobyte|megabyte|gigabyte|terabyte|token|message|interaction|call|session)\b/i;
+
+  const PORTFOLIO_FAMILIES = {
+    cx_licenses: {
+      match(item) {
+        const name = String(item?.name || '').trim();
+        const unit = String(item?.unitOfMeasureType || '').trim();
+        if (!name || !CX_INCLUDE_RE.test(name)) return false;
+        if (CX_EXCLUDE_RE.test(name)) return false;
+        if (unit && NON_SEAT_UNIT_RE.test(unit)) return false;
+        return true;
+      }
+    },
+    custom: {
+      match(item, customQuery) {
+        const q = String(customQuery || '').trim().toLowerCase();
+        if (!q) return false;
+        const hay = `${item?.name || ''} ${item?.partNumber || ''}`.toLowerCase();
+        return hay.includes(q);
+      }
+    }
+  };
+
+  function extractCxLicenseTag(seriesList) {
+    if (!seriesList || seriesList.length === 0) return t('multiNoMatchBadge');
+    const tags = [];
+    const seen = new Set();
+    seriesList.forEach((s) => {
+      const name = String(s.meta.name || '');
+      const unit = String(s.meta.unitOfMeasureType || '').trim();
+      const tierMatch = name.match(/\b(?:cx\s*|genesys\s+cloud\s+|purecloud\s*)([1234])\b/i);
+      const tier = tierMatch ? `CX ${tierMatch[1]}` : name;
+      let mode = '';
+      if (/concurrent/i.test(name) || /concurrent/i.test(unit)) mode = 'Concurrent';
+      else if (/named/i.test(name) || /named/i.test(unit)) mode = 'Named';
+      else if (unit) mode = unit;
+      const label = mode && tier !== mode ? `${tier} · ${mode}` : tier;
+      if (!seen.has(label)) {
+        seen.add(label);
+        tags.push(label);
+      }
+    });
+    return tags.join(' + ');
+  }
+
+  function switchWorkspaceTab(tabName) {
+    const isMulti = tabName === 'multi';
+    state.activeTab = isMulti ? 'multi' : 'single';
+    $('tabSingleClientBtn')?.classList.toggle('active', !isMulti);
+    $('tabSingleClientBtn')?.setAttribute('aria-selected', String(!isMulti));
+    $('tabMultiClientBtn')?.classList.toggle('active', isMulti);
+    $('tabMultiClientBtn')?.setAttribute('aria-selected', String(isMulti));
+    $('singleClientPanel')?.classList.toggle('hidden', isMulti);
+    $('multiClientPanel')?.classList.toggle('hidden', !isMulti);
+
+    if (isMulti) {
+      state.multiChartEntries.forEach((e) => e.instance?.resize());
+    } else {
+      state.chartEntries.forEach((e) => e.instance?.resize());
+    }
+  }
+
+  function updateMultiSelectedClientsCount() {
+    const el = $('multiSelectedClientsCount');
+    if (!el) return;
+    const count = state.multiSelectedClientIds.size;
+    el.textContent = count === 1
+      ? t('multiClientsSelectedOne')
+      : t('multiClientsSelectedMany', { count });
+  }
+
+  function renderMultiClientChecklist() {
+    const container = $('multiClientChecklist');
+    if (!container) return;
+    const filterTerm = ($('multiClientFilterInput')?.value || '').trim().toLowerCase();
+
+    if (!state.trustors || state.trustors.length === 0) {
+      container.innerHTML = `<span class="helper-text">${escapeHtml(t('multiNoClientsLoaded'))}</span>`;
+      updateMultiSelectedClientsCount();
+      return;
+    }
+
+    const visible = filterTerm
+      ? state.trustors.filter((c) => c.name.toLowerCase().includes(filterTerm) || c.id.toLowerCase().includes(filterTerm))
+      : state.trustors;
+
+    container.innerHTML = '';
+    visible.forEach((c) => {
+      const label = document.createElement('label');
+      label.className = 'multi-client-pill';
+      label.title = c.name;
+      const checked = state.multiSelectedClientIds.has(c.id);
+      label.innerHTML = `
+        <input type="checkbox" value="${escapeHtml(c.id)}" ${checked ? 'checked' : ''} />
+        <span>${escapeHtml(c.name)}</span>
+      `;
+      label.querySelector('input').addEventListener('change', (e) => {
+        if (e.target.checked) state.multiSelectedClientIds.add(c.id);
+        else state.multiSelectedClientIds.delete(c.id);
+        updateMultiSelectedClientsCount();
+      });
+      container.appendChild(label);
+    });
+    updateMultiSelectedClientsCount();
+  }
+
+  function renderMultiPeriodCheckboxes(preserveChecked = false) {
+    const wrap = $('multiPeriodsCheckboxes');
+    if (!wrap) return;
+    const checkedValues = new Set();
+    if (preserveChecked) {
+      wrap.querySelectorAll('.multi-period-cb:checked').forEach((cb) => {
+        checkedValues.add(Number(cb.value));
+      });
+    }
+    wrap.innerHTML = '';
+    for (let i = 0; i < 12; i += 1) {
+      const label = document.createElement('label');
+      label.className = 'period-check-pill';
+      label.innerHTML = `
+        <input type="checkbox" class="multi-period-cb" value="${i}" ${checkedValues.has(i) ? 'checked' : ''} />
+        <span>${escapeHtml(i === 0 ? t('periodCurrentShort') : `-${i}`)}</span>
+      `;
+      wrap.appendChild(label);
+    }
+  }
+
+  function setMultiPeriodPreset(count) {
+    document.querySelectorAll('.multi-period-cb').forEach((cb) => {
+      cb.checked = Number(cb.value) < count;
+    });
+  }
+
+  function getSelectedMultiPeriodIndices() {
+    const indices = [];
+    document.querySelectorAll('.multi-period-cb:checked').forEach((cb) => {
+      const n = Number(cb.value);
+      if (Number.isInteger(n) && n >= 0) indices.push(n);
+    });
+    return indices.sort((a, b) => a - b);
+  }
+
+  async function fetchOverviewWithRetry(clientId, idx) {
+    const cacheKey = `${clientId}::${idx}`;
+    if (state.periodCache.has(cacheKey)) {
+      return state.periodCache.get(cacheKey);
+    }
+    let attempt = 0;
+    while (attempt < 3) {
+      try {
+        const result = await billingAdapter.getBillingOverview(clientId, idx);
+        return cachePeriodOverview(clientId, idx, result.overview || {});
+      } catch (err) {
+        if (err.status === 429 && attempt < 2) {
+          attempt += 1;
+          await new Promise((r) => setTimeout(r, 800 * attempt));
+          continue;
+        }
+        throw err;
+      }
+    }
+    return null;
+  }
+
+  function disposeAllMultiCharts() {
+    state.multiChartEntries.forEach((entry) => {
+      try { entry.instance?.dispose(); } catch {}
+    });
+    state.multiChartEntries.clear();
+    const grid = $('multiChartsGrid');
+    if (grid) grid.innerHTML = '';
+  }
+
+  function buildClientPortfolioResult(client, periodsChrono, periodMap, familyKey, customQuery) {
+    const matcher = PORTFOLIO_FAMILIES[familyKey] || PORTFOLIO_FAMILIES.cx_licenses;
+    const itemMap = new Map(); // key -> { meta, byPeriod: Map<idx, item> }
+
+    periodsChrono.forEach((p) => {
+      const entry = periodMap.get(p.index);
+      const usages = Array.isArray(entry?.overview?.usages) ? entry.overview.usages : [];
+      usages.forEach((u) => {
+        if (!matcher.match(u, customQuery)) return;
+        const key = getUsageItemKey(u);
+        if (!key) return;
+        if (!itemMap.has(key)) {
+          itemMap.set(key, {
+            meta: {
+              key,
+              name: u.name || u.partNumber || key,
+              partNumber: u.partNumber || '',
+              unitOfMeasureType: u.unitOfMeasureType || ''
+            },
+            byPeriod: new Map()
+          });
+        }
+        itemMap.get(key).byPeriod.set(p.index, u);
+      });
+    });
+
+    // Filtra fuori serie che sono sempre 0 su usage e prepay
+    let colorIdx = 0;
+    const series = [];
+    itemMap.forEach((rec) => {
+      const points = periodsChrono.map((p) => {
+        const match = rec.byPeriod.get(p.index);
+        if (!match) {
+          return { period: p, found: false, usageQty: null, prepayQty: null, overageQty: null, overageCost: null, currency: null };
+        }
+        return {
+          period: p,
+          found: true,
+          usageQty: Number(match.usageQuantity) || 0,
+          prepayQty: Number(match.prepayQuantity) || 0,
+          overageQty: getEffectiveOverageQty(match),
+          overageCost: getEffectiveOverageCost(match),
+          currency: periodMap.get(p.index)?.overview?.currency
+        };
+      });
+      const anyNonZero = points.some((pt) => pt.found && (pt.usageQty > 0 || pt.prepayQty > 0 || pt.overageQty > 0));
+      if (!anyNonZero && itemMap.size > 1) return;
+      series.push({
+        meta: rec.meta,
+        color: TREND_COLORS[colorIdx % TREND_COLORS.length],
+        points
+      });
+      colorIdx += 1;
+    });
+
+    const latestIdx = periodsChrono.length - 1;
+    let latestUsage = 0;
+    let latestPrepay = 0;
+    let latestOverage = 0;
+    let firstUsage = 0;
+    let hasLatest = false;
+    let hasFirst = false;
+
+    series.forEach((s) => {
+      const lastPt = s.points[latestIdx];
+      if (lastPt?.found) {
+        hasLatest = true;
+        latestUsage += lastPt.usageQty;
+        latestPrepay += lastPt.prepayQty;
+        latestOverage += lastPt.overageQty;
+      }
+      const firstPt = s.points.find((pt) => pt.found);
+      if (firstPt) {
+        hasFirst = true;
+        firstUsage += firstPt.usageQty;
+      }
+    });
+
+    const deltaDiff = hasLatest && hasFirst ? latestUsage - firstUsage : null;
+    const deltaPct = (deltaDiff !== null && firstUsage > 0) ? (deltaDiff / firstUsage) * 100 : null;
+    const maxRatio = latestPrepay > 0 ? (latestUsage / latestPrepay) : (latestOverage > 0 ? 2 : 0);
+
+    return {
+      clientId: client.id,
+      clientName: client.name,
+      licenseTag: familyKey === 'cx_licenses'
+        ? extractCxLicenseTag(series)
+        : (series.map((s) => s.meta.name).slice(0, 2).join(' + ') || t('multiNoMatchBadge')),
+      series,
+      latestUsage: hasLatest ? latestUsage : null,
+      latestPrepay: hasLatest ? latestPrepay : null,
+      latestOverage: hasLatest ? latestOverage : 0,
+      hasOverage: latestOverage > 0,
+      deltaDiff,
+      deltaPct,
+      maxRatio
+    };
+  }
+
+  async function loadMultiClientTrend() {
+    clearAlerts();
+    const clientIds = Array.from(state.multiSelectedClientIds);
+    if (clientIds.length === 0) {
+      showAlert(t('multiNeedClient'), 'warning');
+      return;
+    }
+    const indices = getSelectedMultiPeriodIndices();
+    if (indices.length === 0) {
+      showAlert(t('multiNeedPeriod'), 'warning');
+      return;
+    }
+    const familyKey = $('multiFamilySelect').value;
+    const customQuery = $('multiCustomQueryInput').value.trim();
+    if (familyKey === 'custom' && !customQuery) {
+      showAlert(t('multiNeedCustomQuery'), 'warning');
+      $('multiCustomQueryInput').focus();
+      return;
+    }
+
+    state.multiLoading = true;
+    state.multiCancelRequested = false;
+    $('loadMultiTrendBtn').disabled = true;
+    $('cancelMultiTrendBtn').classList.remove('hidden');
+    $('multiProgressWrap').classList.remove('hidden');
+    $('multiProgressFill').style.width = '0%';
+
+    const tasks = [];
+    clientIds.forEach((cid) => {
+      indices.forEach((idx) => {
+        tasks.push({ cid, idx });
+      });
+    });
+
+    const totalTasks = tasks.length;
+    let completedTasks = 0;
+    let errorCount = 0;
+    const clientPeriodMaps = new Map();
+    clientIds.forEach((cid) => clientPeriodMaps.set(cid, new Map()));
+
+    let cursor = 0;
+    const concurrency = 4;
+
+    const updateProgress = () => {
+      const pct = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 100;
+      $('multiProgressFill').style.width = `${pct}%`;
+      $('multiStatusText').textContent = t('multiProgressText', { done: completedTasks, total: totalTasks });
+    };
+    updateProgress();
+
+    async function worker() {
+      while (cursor < tasks.length && !state.multiCancelRequested) {
+        const myIndex = cursor;
+        cursor += 1;
+        const { cid, idx } = tasks[myIndex];
+        try {
+          const entry = await fetchOverviewWithRetry(cid, idx);
+          if (entry) clientPeriodMaps.get(cid).set(idx, entry);
+        } catch (err) {
+          if (err.status !== 404) errorCount += 1;
+        } finally {
+          completedTasks += 1;
+          updateProgress();
+        }
+      }
+    }
+
+    await Promise.all(Array.from({ length: Math.min(concurrency, tasks.length) }, () => worker()));
+
+    state.multiLoading = false;
+    $('loadMultiTrendBtn').disabled = false;
+    $('cancelMultiTrendBtn').classList.add('hidden');
+
+    if (state.multiCancelRequested) {
+      $('multiStatusText').textContent = t('multiCancelledStatus', { done: completedTasks, total: totalTasks });
+      return;
+    }
+
+    // Costruisci l'asse cronologico globale dei periodi trovati
+    const periodMetaByIdx = new Map();
+    clientPeriodMaps.forEach((pMap) => {
+      pMap.forEach((entry, idx) => {
+        if (!periodMetaByIdx.has(idx) && (entry.startRaw || entry.endRaw)) {
+          periodMetaByIdx.set(idx, entry);
+        }
+      });
+    });
+
+    const periodsChrono = indices.map((idx) => {
+      const sample = periodMetaByIdx.get(idx);
+      return {
+        index: idx,
+        startRaw: sample?.startRaw || '',
+        endRaw: sample?.endRaw || '',
+        label: sample ? sample.label : buildShortPeriodLabel(idx, '', '')
+      };
+    }).sort((a, b) => {
+      const ta = a.startRaw ? Date.parse(a.startRaw) : NaN;
+      const tb = b.startRaw ? Date.parse(b.startRaw) : NaN;
+      if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) return ta - tb;
+      return b.index - a.index;
+    });
+
+    const clientLookup = new Map(state.trustors.map((c) => [c.id, c]));
+    state.multiPeriodsLoaded = periodsChrono;
+    state.multiClientResults = clientIds.map((cid) => {
+      const client = clientLookup.get(cid) || { id: cid, name: cid };
+      return buildClientPortfolioResult(client, periodsChrono, clientPeriodMaps.get(cid), familyKey, customQuery);
+    });
+
+    const errSuffix = errorCount > 0 ? ` · ${t('trendErrors', { list: errorCount })}` : '';
+    $('multiStatusText').textContent = t('multiDoneStatus', {
+      clients: state.multiClientResults.length,
+      reqs: totalTasks,
+      errors: errSuffix
+    });
+
+    $('multiResultsCard').classList.remove('hidden');
+    $('exportMultiXlsxBtn').disabled = state.multiClientResults.length === 0;
+    renderMultiResultsGrid();
+  }
+
+  function buildMiniChartOption(periods, series, showPrepay, showOverageArea, dark) {
+    const textMuted = dark ? '#94a3b8' : '#6b7280';
+    const gridColor = dark ? '#1e293b' : '#f1f5f9';
+    const echartsSeries = [];
+    const overagePolygons = [];
+
+    series.forEach((s) => {
+      echartsSeries.push({
+        name: s.meta.name,
+        type: 'line',
+        data: s.points.map((pt) => (pt.found ? pt.usageQty : null)),
+        color: s.color,
+        symbol: 'circle',
+        symbolSize: 5,
+        lineStyle: { width: 2, color: s.color },
+        itemStyle: {
+          color: (params) => (s.points[params.dataIndex]?.overageQty > 0 ? '#dc2626' : s.color)
+        },
+        z: 3
+      });
+
+      if (showPrepay) {
+        echartsSeries.push({
+          name: `${s.meta.name} · Prepay`,
+          type: 'line',
+          data: s.points.map((pt) => (pt.found ? pt.prepayQty : null)),
+          color: s.color,
+          symbol: 'none',
+          lineStyle: { width: 1.5, type: 'dashed', color: s.color, opacity: 0.75 },
+          z: 2
+        });
+      }
+
+      if (showOverageArea && showPrepay) {
+        computeOverageDataSegments(s.points).forEach((poly) => overagePolygons.push(poly));
+      }
+    });
+
+    if (showOverageArea && showPrepay && overagePolygons.length > 0) {
+      echartsSeries.push({
+        name: '__overage_area__',
+        type: 'custom',
+        silent: true,
+        clip: true,
+        z: 1,
+        data: [0],
+        renderItem: (params, api) => ({
+          type: 'group',
+          children: overagePolygons.map((poly) => ({
+            type: 'polygon',
+            shape: { points: poly.map((coord) => api.coord(coord)) },
+            style: { fill: 'rgba(239, 68, 68, 0.18)' }
+          }))
+        })
+      });
+    }
+
+    return {
+      backgroundColor: 'transparent',
+      animationDuration: 200,
+      grid: { top: 10, left: 6, right: 8, bottom: 4, containLabel: true },
+      tooltip: {
+        trigger: 'axis',
+        confine: true,
+        backgroundColor: 'rgba(15, 23, 42, 0.94)',
+        borderColor: '#334155',
+        textStyle: { color: '#f8fafc', fontSize: 11 },
+        formatter: (params) => {
+          const list = Array.isArray(params) ? params : [params];
+          if (!list.length) return '';
+          const pIdx = list[0].dataIndex;
+          const period = periods[pIdx];
+          if (!period) return '';
+          const lines = series.map((s) => {
+            const pt = s.points[pIdx];
+            if (!pt || !pt.found) return `${escapeHtml(s.meta.name)}: —`;
+            const ov = pt.overageQty > 0 ? ` · <span style="color:#fca5a5;">OV ${escapeHtml(formatNumber(pt.overageQty))}</span>` : '';
+            return `<span style="color:${s.color};">●</span> ${escapeHtml(s.meta.name)}: <strong>${escapeHtml(formatNumber(pt.usageQty))}</strong> / ${escapeHtml(formatNumber(pt.prepayQty))}${ov}`;
+          });
+          return `<div style="font-weight:700;color:#93c5fd;">${escapeHtml(period.label)}</div>${lines.join('<br/>')}`;
+        }
+      },
+      xAxis: {
+        type: 'category',
+        data: periods.map((p) => p.label.replace(/\s*\(idx \d+\)/, '')),
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: { color: textMuted, fontSize: 10 }
+      },
+      yAxis: {
+        type: 'value',
+        splitNumber: 3,
+        splitLine: { lineStyle: { color: gridColor } },
+        axisLabel: { color: textMuted, fontSize: 10 }
+      },
+      series: echartsSeries
+    };
+  }
+
+  function renderMultiResultsGrid() {
+    const grid = $('multiChartsGrid');
+    const emptyEl = $('multiEmptyResults');
+    if (!grid) return;
+
+    disposeAllMultiCharts();
+
+    const search = ($('multiCardSearchInput')?.value || '').trim().toLowerCase();
+    const onlyOverage = $('multiOnlyOverageCheck')?.checked;
+    const sortBy = $('multiSortSelect')?.value || 'criticality';
+    const showPrepay = $('multiShowPrepayCheck')?.checked ?? true;
+    const showOverageArea = $('multiShowOverageAreaCheck')?.checked ?? true;
+    const dark = isDarkTheme();
+
+    let list = state.multiClientResults.filter((r) => {
+      if (onlyOverage && !r.hasOverage) return false;
+      if (search) {
+        const hay = `${r.clientName} ${r.licenseTag}`.toLowerCase();
+        if (!hay.includes(search)) return false;
+      }
+      return true;
+    });
+
+    list.sort((a, b) => {
+      if (sortBy === 'criticality') {
+        if (b.hasOverage !== a.hasOverage) return Number(b.hasOverage) - Number(a.hasOverage);
+        if (b.latestOverage !== a.latestOverage) return b.latestOverage - a.latestOverage;
+        if (b.maxRatio !== a.maxRatio) return b.maxRatio - a.maxRatio;
+        return a.clientName.localeCompare(b.clientName, i18n.getLang());
+      }
+      if (sortBy === 'delta_desc') {
+        return (b.deltaPct ?? -999999) - (a.deltaPct ?? -999999);
+      }
+      if (sortBy === 'usage_desc') {
+        return (b.latestUsage ?? -1) - (a.latestUsage ?? -1);
+      }
+      return a.clientName.localeCompare(b.clientName, i18n.getLang());
+    });
+
+    const overageClientsCount = list.filter((r) => r.hasOverage).length;
+    $('multiResultsSummary').textContent = t('multiResultsSummary', {
+      shown: list.length,
+      overage: overageClientsCount
+    });
+
+    if (list.length === 0) {
+      grid.classList.add('hidden');
+      emptyEl.classList.remove('hidden');
+      return;
+    }
+
+    grid.classList.remove('hidden');
+    emptyEl.classList.add('hidden');
+
+    list.forEach((res) => {
+      const card = document.createElement('div');
+      card.className = `multi-chart-card${res.hasOverage ? ' is-overage' : ''}`;
+      card.title = t('multiCardExpandHint');
+
+      const usageStr = res.latestUsage !== null ? formatNumber(res.latestUsage) : '—';
+      const prepayStr = res.latestPrepay !== null ? formatNumber(res.latestPrepay) : '—';
+      let deltaBadge = '';
+      if (res.deltaPct !== null) {
+        const sign = res.deltaPct > 0 ? '+' : '';
+        const cls = res.deltaPct > 0 ? 'trend-delta-up' : (res.deltaPct < 0 ? 'trend-delta-down' : 'trend-delta-flat');
+        deltaBadge = `<span class="${cls}">${escapeHtml(`${sign}${res.deltaPct.toFixed(1)}%`)}</span>`;
+      }
+
+      card.innerHTML = `
+        <div class="multi-card-head">
+          <div class="multi-card-title">${escapeHtml(res.clientName)}</div>
+          ${res.hasOverage ? `<span class="overage-badge">${escapeHtml(t('overageBadgeShort'))} ${escapeHtml(formatNumber(res.latestOverage))}</span>` : ''}
+        </div>
+        <div class="multi-card-meta">
+          <span class="unit-chip">${escapeHtml(res.licenseTag)}</span>
+          <span class="multi-card-stats">
+            <strong>${escapeHtml(usageStr)}</strong> / ${escapeHtml(prepayStr)}
+            ${deltaBadge}
+          </span>
+        </div>
+        <div class="multi-echarts-box"></div>
+      `;
+
+      const box = card.querySelector('.multi-echarts-box');
+      grid.appendChild(card);
+
+      if (window.echarts && res.series.length > 0) {
+        const inst = window.echarts.init(box, dark ? 'dark' : null, { renderer: 'canvas' });
+        inst.setOption(buildMiniChartOption(state.multiPeriodsLoaded, res.series, showPrepay, showOverageArea, dark), true);
+        state.multiChartEntries.set(res.clientId, { instance: inst, theme: dark ? 'dark' : null });
+      } else {
+        box.innerHTML = `<div class="empty-state" style="padding:20px;font-size:12px;">${escapeHtml(t('multiNoMatchBadge'))}</div>`;
+      }
+
+      card.addEventListener('click', () => openMultiChartModal(res.clientId));
+    });
+  }
+
+  function openMultiChartModal(clientId) {
+    const res = state.multiClientResults.find((r) => r.clientId === clientId);
+    if (!res) return;
+    state.multiModalClientId = clientId;
+
+    $('multiChartModalTitle').textContent = res.clientName;
+    $('multiChartModalSubtitle').textContent = res.licenseTag;
+    $('multiChartModal').classList.remove('hidden');
+
+    if (state.multiModalChartInstance) {
+      state.multiModalChartInstance.dispose();
+      state.multiModalChartInstance = null;
+    }
+
+    const box = $('multiModalChartBox');
+    if (window.echarts && res.series.length > 0) {
+      const dark = isDarkTheme();
+      state.multiModalChartInstance = window.echarts.init(box, dark ? 'dark' : null, { renderer: 'canvas' });
+      const opt = buildTrendEChartsOption(state.multiPeriodsLoaded, res.series, {
+        chartType: 'line',
+        metric: 'usage_prepay',
+        scale: 'absolute',
+        showPrepay: $('multiShowPrepayCheck')?.checked ?? true,
+        showOverageArea: $('multiShowOverageAreaCheck')?.checked ?? true,
+        forPrint: true
+      });
+      state.multiModalChartInstance.setOption(opt, true);
+      state.multiModalChartInstance.resize();
+    } else {
+      box.innerHTML = `<div class="empty-state">${escapeHtml(t('multiNoMatchBadge'))}</div>`;
+    }
+
+    const tableWrap = $('multiModalTableWrap');
+    if (res.series.length === 0) {
+      tableWrap.innerHTML = '';
+      return;
+    }
+    const pHeaders = state.multiPeriodsLoaded.map((p) => `<th class="num-col">${escapeHtml(p.label)}</th>`).join('');
+    const rowsHtml = res.series.map((s) => {
+      const cells = s.points.map((pt) => {
+        if (!pt.found) return '<td class="num-col">—</td>';
+        const ov = pt.overageQty > 0 ? ` <span class="overage-badge">${escapeHtml(t('overageBadgeShort'))}</span>` : '';
+        return `<td class="num-col"><strong>${escapeHtml(formatNumber(pt.usageQty))}</strong>${ov}<div class="trend-cell-prepay">${escapeHtml(t('tooltipPrepay'))}: ${escapeHtml(formatNumber(pt.prepayQty))}</div></td>`;
+      }).join('');
+      return `
+        <tr>
+          <td><strong>${escapeHtml(s.meta.name)}</strong>${s.meta.partNumber ? `<div class="item-note mono">${escapeHtml(s.meta.partNumber)}</div>` : ''}</td>
+          <td>${s.meta.unitOfMeasureType ? `<span class="unit-chip">${escapeHtml(s.meta.unitOfMeasureType)}</span>` : '—'}</td>
+          ${cells}
+        </tr>
+      `;
+    }).join('');
+
+    tableWrap.innerHTML = `
+      <table class="usage-table">
+        <thead>
+          <tr>
+            <th>${escapeHtml(t('trendTableColItem'))}</th>
+            <th>${escapeHtml(t('trendTableColUnit'))}</th>
+            ${pHeaders}
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    `;
+  }
+
+  function closeMultiChartModal() {
+    $('multiChartModal')?.classList.add('hidden');
+    state.multiModalClientId = '';
+    if (state.multiModalChartInstance) {
+      state.multiModalChartInstance.dispose();
+      state.multiModalChartInstance = null;
+    }
+  }
+
+  function exportMultiModalPng() {
+    if (!state.multiModalChartInstance || !state.multiModalClientId) return;
+    const bgHex = isDarkTheme() ? '#0f172a' : '#ffffff';
+    const dataUrl = state.multiModalChartInstance.getDataURL({
+      type: 'png',
+      pixelRatio: 2,
+      backgroundColor: bgHex
+    });
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `clients_portfolio_${safeFileSlug(state.multiModalClientId)}.png`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  function exportMultiXlsx() {
+    if (!window.XLSX || state.multiClientResults.length === 0) return;
+    const XLSX = window.XLSX;
+    const wb = XLSX.utils.book_new();
+    const headers = [t('xlsxClient'), t('multiXlsxItemCol'), t('xlsxDetUnit')];
+    state.multiPeriodsLoaded.forEach((p) => {
+      headers.push(`${p.label} - ${t('colUsageQty')}`);
+      headers.push(`${p.label} - ${t('colPrepayQty')}`);
+      headers.push(`${p.label} - ${t('colOverageQty')}`);
+    });
+    headers.push(t('xlsxTrendDelta'), t('xlsxTrendDeltaPct'));
+
+    const aoa = [headers];
+    state.multiClientResults.forEach((res) => {
+      if (res.series.length === 0) {
+        aoa.push([res.clientName, t('multiNoMatchBadge'), '']);
+        return;
+      }
+      res.series.forEach((s) => {
+        const row = [res.clientName, s.meta.name, s.meta.unitOfMeasureType || ''];
+        s.points.forEach((pt) => {
+          row.push(pt.found ? pt.usageQty : '');
+          row.push(pt.found ? pt.prepayQty : '');
+          row.push(pt.found ? pt.overageQty : '');
+        });
+        const found = s.points.filter((pt) => pt.found);
+        if (found.length >= 2) {
+          const diff = found[found.length - 1].usageQty - found[0].usageQty;
+          row.push(Math.round(diff * 10000) / 10000);
+          row.push(found[0].usageQty !== 0 ? Math.round((diff / found[0].usageQty) * 1000) / 10 : '');
+        } else {
+          row.push('', '');
+        }
+        aoa.push(row);
+      });
+    });
+
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = headers.map((h, i) => ({ wch: i < 2 ? 30 : Math.max(14, Math.min(24, h.length + 2)) }));
+    XLSX.utils.book_append_sheet(wb, ws, t('multiXlsxSheet'));
+    XLSX.writeFile(wb, `clients_multi_portfolio.xlsx`);
+  }
+
+  // =========================================================================
   // EVENT LISTENERS
   // =========================================================================
   function bindEvents() {
@@ -2971,6 +3745,71 @@
       state.chartEntries.forEach((entry) => {
         entry.instance?.resize();
       });
+      state.multiChartEntries.forEach((entry) => {
+        entry.instance?.resize();
+      });
+      state.multiModalChartInstance?.resize();
+    });
+
+    // Tab navigation & Tab 2 Multi-Client events
+    $('tabSingleClientBtn').addEventListener('click', () => switchWorkspaceTab('single'));
+    $('tabMultiClientBtn').addEventListener('click', () => switchWorkspaceTab('multi'));
+    $('multiClientFilterInput').addEventListener('input', renderMultiClientChecklist);
+    $('multiSelectAllBtn').addEventListener('click', () => {
+      const term = ($('multiClientFilterInput').value || '').trim().toLowerCase();
+      state.trustors.forEach((c) => {
+        if (!term || c.name.toLowerCase().includes(term) || c.id.toLowerCase().includes(term)) {
+          state.multiSelectedClientIds.add(c.id);
+        }
+      });
+      renderMultiClientChecklist();
+    });
+    $('multiClearAllBtn').addEventListener('click', () => {
+      state.multiSelectedClientIds.clear();
+      renderMultiClientChecklist();
+    });
+    $('multiSelectRecentBtn').addEventListener('click', () => {
+      const recents = loadLocalJson(RECENT_TRUSTORS_KEY, []);
+      if (Array.isArray(recents)) {
+        recents.forEach((r) => { if (r?.id) state.multiSelectedClientIds.add(r.id); });
+      }
+      renderMultiClientChecklist();
+    });
+    $('multiFamilySelect').addEventListener('change', () => {
+      const isCustom = $('multiFamilySelect').value === 'custom';
+      $('multiCustomQueryInput').classList.toggle('hidden', !isCustom);
+      if (isCustom) $('multiCustomQueryInput').focus();
+    });
+    document.querySelectorAll('.multi-period-preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => setMultiPeriodPreset(Number(btn.dataset.preset)));
+    });
+    $('loadMultiTrendBtn').addEventListener('click', loadMultiClientTrend);
+    $('cancelMultiTrendBtn').addEventListener('click', () => {
+      state.multiCancelRequested = true;
+    });
+    $('multiCardSearchInput').addEventListener('input', renderMultiResultsGrid);
+    $('multiSortSelect').addEventListener('change', renderMultiResultsGrid);
+    $('multiOnlyOverageCheck').addEventListener('change', renderMultiResultsGrid);
+    $('multiShowPrepayCheck').addEventListener('change', renderMultiResultsGrid);
+    $('multiShowOverageAreaCheck').addEventListener('change', renderMultiResultsGrid);
+    $('exportMultiXlsxBtn').addEventListener('click', exportMultiXlsx);
+
+    $('closeMultiChartModalBtn').addEventListener('click', closeMultiChartModal);
+    $('multiModalPngBtn').addEventListener('click', exportMultiModalPng);
+    $('multiModalOpenClientBtn').addEventListener('click', () => {
+      const cid = state.multiModalClientId;
+      closeMultiChartModal();
+      if (!cid) return;
+      switchWorkspaceTab('single');
+      if ($('trustorFilterInput')) $('trustorFilterInput').value = '';
+      populateTrustorsSelect();
+      ensureTrustorOptionExists(cid, cid);
+      $('trustorSelect').value = cid;
+      applyPeriodValueToInputs('0');
+      fetchTrusteeBillingOverview(cid);
+    });
+    $('multiChartModal').addEventListener('click', (e) => {
+      if (e.target === $('multiChartModal')) closeMultiChartModal();
     });
 
     $('filterTextInput').addEventListener('input', applyUsageFiltersAndRender);
