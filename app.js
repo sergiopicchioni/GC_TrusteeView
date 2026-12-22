@@ -55,9 +55,7 @@
     trendPeriodsLoaded: [],       // [{ index, overview, startRaw, endRaw, label }]
     trendLoading: false,
     lastTrendStatus: null,
-    echartsInstance: null,
-    echartsTheme: null,
-    lastEChartsOption: null,
+    chartEntries: new Map(),      // unit -> { unit, instance, theme, option, periods, series, boxEl, countEl, titleEl, svgBtn, pngBtn }
     modalJsonPayload: null
   };
 
@@ -270,12 +268,7 @@
     state.periodCache.clear();
     state.trendPeriodsLoaded = [];
     state.lastTrendStatus = null;
-    if (state.echartsInstance) {
-      state.echartsInstance.dispose();
-      state.echartsInstance = null;
-      state.echartsTheme = null;
-    }
-    state.lastEChartsOption = null;
+    disposeAllTrendCharts();
     $('step2Card').classList.add('hidden');
     $('step3Card').classList.add('hidden');
     $('trendCard').classList.add('hidden');
@@ -1085,10 +1078,19 @@
     return String(item?.unitOfMeasureType || '').trim() || t('unitFallback');
   }
 
-  function getActiveSelectionUnit() {
-    if (state.selectedItemKeys.size === 0) return null;
-    const first = state.selectedItemsMeta.values().next().value;
-    return first ? (String(first.unitOfMeasureType || '').trim() || t('unitFallback')) : null;
+  function getSelectedUnits() {
+    const units = [];
+    const seen = new Set();
+    state.selectedItemKeys.forEach((key) => {
+      const meta = state.selectedItemsMeta.get(key);
+      if (!meta) return;
+      const u = getItemUnitLabel(meta);
+      if (!seen.has(u)) {
+        seen.add(u);
+        units.push(u);
+      }
+    });
+    return units;
   }
 
   function computeRunRateContext() {
@@ -1159,14 +1161,11 @@
     tbody.innerHTML = '';
 
     const currency = state.overview?.currency;
-    const activeUnit = getActiveSelectionUnit();
 
     rows.forEach((item) => {
       const tr = document.createElement('tr');
       const itemKey = getUsageItemKey(item);
-      const itemUnit = getItemUnitLabel(item);
       const isSelected = state.selectedItemKeys.has(itemKey);
-      const isIncompatible = Boolean(activeUnit && !isSelected && itemUnit !== activeUnit);
       const prepayQty = Number(item.prepayQuantity) || 0;
       const usageQty = Number(item.usageQuantity) || 0;
       const overageQty = getEffectiveOverageQty(item);
@@ -1175,7 +1174,6 @@
 
       if (overageQty > 0) tr.classList.add('row-overage');
       if (isSelected) tr.classList.add('row-selected');
-      if (isIncompatible) tr.classList.add('row-incompatible');
 
       const overageHtml = overageQty > 0
         ? `<span class="overage-badge" title="${escapeHtml(isComputedOverage ? t('overageComputedTitle') : t('overageContractTitle'))}">${escapeHtml(formatNumber(overageQty))}${isComputedOverage ? '*' : ''}</span>`
@@ -1213,13 +1211,11 @@
         }
       }
 
-      const checkTitle = isIncompatible
-        ? t('incompatibleUnitTitle', { unit: itemUnit, active: activeUnit })
-        : t('selectItemAria', { name: item.name || item.partNumber || 'item' });
+      const checkTitle = t('selectItemAria', { name: item.name || item.partNumber || 'item' });
 
       tr.innerHTML = `
         <td class="check-col">
-          <input type="checkbox" class="usage-row-check" ${isSelected ? 'checked' : ''} ${isIncompatible ? 'disabled' : ''} title="${escapeHtml(checkTitle)}" aria-label="${escapeHtml(checkTitle)}" />
+          <input type="checkbox" class="usage-row-check" ${isSelected ? 'checked' : ''} title="${escapeHtml(checkTitle)}" aria-label="${escapeHtml(checkTitle)}" />
         </td>
         <td>
           <div class="item-name">${escapeHtml(item.name || '—')}</div>
@@ -1248,19 +1244,12 @@
   }
 
   // =========================================================================
-  // SELEZIONE MULTI-ITEM (OMOGENEA) & PRESET PREFERITI
+  // SELEZIONE MULTI-ITEM & PRESET PREFERITI
   // =========================================================================
   function toggleItemSelection(item, checked) {
     const key = getUsageItemKey(item);
     if (!key) return;
     if (checked) {
-      const activeUnit = getActiveSelectionUnit();
-      const itemUnit = getItemUnitLabel(item);
-      if (activeUnit && itemUnit !== activeUnit) {
-        showAlert(t('alertHomogeneousUnit', { active: activeUnit, unit: itemUnit }), 'warning');
-        renderUsageTable(state.filteredUsages);
-        return;
-      }
       state.selectedItemKeys.add(key);
       state.selectedItemsMeta.set(key, {
         key,
@@ -1280,23 +1269,19 @@
   function syncSelectAllVisibleCheckbox() {
     const selectAllEl = $('selectAllVisibleCheck');
     if (!selectAllEl) return;
-    const activeUnit = getActiveSelectionUnit();
-    const compatible = activeUnit
-      ? state.filteredUsages.filter((item) => getItemUnitLabel(item) === activeUnit)
-      : state.filteredUsages;
-    if (compatible.length === 0) {
+    if (state.filteredUsages.length === 0) {
       selectAllEl.checked = false;
       selectAllEl.indeterminate = false;
       return;
     }
-    const checkedCount = compatible.filter((item) => state.selectedItemKeys.has(getUsageItemKey(item))).length;
-    selectAllEl.checked = checkedCount === compatible.length;
-    selectAllEl.indeterminate = checkedCount > 0 && checkedCount < compatible.length;
+    const checkedCount = state.filteredUsages.filter((item) => state.selectedItemKeys.has(getUsageItemKey(item))).length;
+    selectAllEl.checked = checkedCount === state.filteredUsages.length;
+    selectAllEl.indeterminate = checkedCount > 0 && checkedCount < state.filteredUsages.length;
   }
 
   function updateSelectedItemsUI() {
     const count = state.selectedItemKeys.size;
-    const activeUnit = getActiveSelectionUnit();
+    const units = getSelectedUnits();
 
     $('selectedItemsCount').textContent = count === 1
       ? t('selectedCountOne')
@@ -1307,9 +1292,12 @@
     $('trendSelectedCount').textContent = String(count);
 
     const unitBadge = $('selectedUnitBadge');
-    if (activeUnit) {
+    if (units.length === 1) {
       unitBadge.classList.remove('hidden');
-      unitBadge.textContent = t('selectedUnitBadge', { unit: activeUnit });
+      unitBadge.textContent = t('selectedUnitBadge', { unit: units[0] });
+    } else if (units.length > 1) {
+      unitBadge.classList.remove('hidden');
+      unitBadge.textContent = t('selectedUnitsMany', { count: units.length, units: units.join(', ') });
     } else {
       unitBadge.classList.add('hidden');
       unitBadge.textContent = '';
@@ -1354,7 +1342,7 @@
 
   function saveCurrentItemPreset() {
     if (state.selectedItemKeys.size === 0) return;
-    const unit = getActiveSelectionUnit() || '';
+    const unit = getSelectedUnits().join(', ');
     const defaultName = Array.from(state.selectedItemsMeta.values())
       .slice(0, 2)
       .map((m) => m.name)
@@ -1625,10 +1613,7 @@
     $('exportTrendCsvBtn').disabled = !hasData;
 
     if (!hasData) {
-      if (state.echartsInstance) {
-        state.echartsInstance.clear();
-      }
-      state.lastEChartsOption = null;
+      disposeAllTrendCharts();
       $('trendTableHead').innerHTML = '';
       $('trendTableBody').innerHTML = '';
       return;
@@ -1973,70 +1958,167 @@
     };
   }
 
+  function disposeAllTrendCharts() {
+    state.chartEntries.forEach((entry) => {
+      try { entry.instance?.dispose(); } catch {}
+    });
+    state.chartEntries.clear();
+    const grid = $('trendChartsGrid');
+    if (grid) grid.innerHTML = '';
+  }
+
+  function groupTrendSeriesByUnit(series) {
+    const map = new Map();
+    series.forEach((s) => {
+      const unit = getItemUnitLabel(s.meta);
+      if (!map.has(unit)) {
+        map.set(unit, []);
+      }
+      map.get(unit).push(s);
+    });
+    return Array.from(map.entries()).map(([unit, groupSeries]) => ({ unit, series: groupSeries }));
+  }
+
   function renderTrendChartECharts(periods, series) {
-    const container = $('trendChartContainer');
+    const grid = $('trendChartsGrid');
     if (!window.echarts) {
-      container.innerHTML = `<div class="empty-state">${escapeHtml(t('echartsMissing'))}</div>`;
+      disposeAllTrendCharts();
+      grid.innerHTML = `<div class="empty-state">${escapeHtml(t('echartsMissing'))}</div>`;
       return;
     }
 
+    const unitGroups = groupTrendSeriesByUnit(series);
+    grid.classList.toggle('is-multi', unitGroups.length > 1);
     const targetTheme = isDarkTheme() ? 'dark' : null;
-    if (state.echartsInstance && state.echartsTheme !== targetTheme) {
-      state.echartsInstance.dispose();
-      state.echartsInstance = null;
-    }
 
-    if (!state.echartsInstance) {
-      state.echartsInstance = window.echarts.init(container, targetTheme, { renderer: 'canvas' });
-      state.echartsTheme = targetTheme;
+    const existingKeys = Array.from(state.chartEntries.keys());
+    const nextKeys = unitGroups.map((g) => g.unit);
+    const canReuse = existingKeys.length === nextKeys.length
+      && existingKeys.every((k, i) => k === nextKeys[i])
+      && Array.from(state.chartEntries.values()).every((e) => e.theme === targetTheme);
 
-      state.echartsInstance.on('legendselectchanged', (ev) => {
-        const labels = buildSeriesDisplayLabels(state._lastTrendSeries || []);
-        (state._lastTrendSeries || []).forEach((s, idx) => {
-          const label = labels[idx];
-          if (Object.prototype.hasOwnProperty.call(ev.selected, label)) {
-            if (ev.selected[label]) state.hiddenTrendSeriesKeys.delete(s.meta.key);
-            else state.hiddenTrendSeriesKeys.add(s.meta.key);
+    if (!canReuse) {
+      disposeAllTrendCharts();
+
+      unitGroups.forEach(({ unit, series: groupSeries }) => {
+        const card = document.createElement('div');
+        card.className = 'trend-unit-chart-card';
+
+        const header = document.createElement('div');
+        header.className = 'trend-unit-chart-header';
+
+        const titleWrap = document.createElement('div');
+        titleWrap.className = 'trend-unit-chart-title';
+        const titleEl = document.createElement('span');
+        const countEl = document.createElement('span');
+        countEl.className = 'products-count-badge';
+        titleWrap.appendChild(titleEl);
+        titleWrap.appendChild(countEl);
+
+        const actionsWrap = document.createElement('div');
+        actionsWrap.className = 'trend-chart-export-btns';
+        const svgBtn = document.createElement('button');
+        svgBtn.type = 'button';
+        svgBtn.className = 'gc-btn gc-btn-secondary btn-xs';
+        const pngBtn = document.createElement('button');
+        pngBtn.type = 'button';
+        pngBtn.className = 'gc-btn gc-btn-secondary btn-xs';
+        actionsWrap.appendChild(svgBtn);
+        actionsWrap.appendChild(pngBtn);
+
+        header.appendChild(titleWrap);
+        header.appendChild(actionsWrap);
+
+        const boxEl = document.createElement('div');
+        boxEl.className = 'trend-echarts-box';
+        boxEl.setAttribute('role', 'img');
+        boxEl.setAttribute('aria-label', t('chartUnitHeader', { unit }));
+
+        card.appendChild(header);
+        card.appendChild(boxEl);
+        grid.appendChild(card);
+
+        const instance = window.echarts.init(boxEl, targetTheme, { renderer: 'canvas' });
+        const entry = {
+          unit,
+          instance,
+          theme: targetTheme,
+          option: null,
+          periods,
+          series: groupSeries,
+          boxEl,
+          titleEl,
+          countEl,
+          svgBtn,
+          pngBtn
+        };
+
+        svgBtn.addEventListener('click', () => exportTrendChartSvg(unit));
+        pngBtn.addEventListener('click', () => exportTrendChartPng(unit));
+
+        instance.on('legendselectchanged', (ev) => {
+          const labels = buildSeriesDisplayLabels(entry.series || []);
+          (entry.series || []).forEach((s, idx) => {
+            const label = labels[idx];
+            if (Object.prototype.hasOwnProperty.call(ev.selected, label)) {
+              if (ev.selected[label]) state.hiddenTrendSeriesKeys.delete(s.meta.key);
+              else state.hiddenTrendSeriesKeys.add(s.meta.key);
+            }
+          });
+          if (entry.periods && entry.series) {
+            const nextOpt = buildTrendEChartsOption(entry.periods, entry.series);
+            entry.option = nextOpt;
+            entry.instance.setOption(nextOpt, true);
           }
         });
-        if (state._lastTrendPeriods && state._lastTrendSeries) {
-          const nextOpt = buildTrendEChartsOption(state._lastTrendPeriods, state._lastTrendSeries);
-          state.lastEChartsOption = nextOpt;
-          state.echartsInstance.setOption(nextOpt, true);
-        }
+
+        state.chartEntries.set(unit, entry);
       });
     }
 
-    state._lastTrendPeriods = periods;
-    state._lastTrendSeries = series;
+    unitGroups.forEach(({ unit, series: groupSeries }) => {
+      const entry = state.chartEntries.get(unit);
+      if (!entry) return;
+      entry.periods = periods;
+      entry.series = groupSeries;
+      entry.titleEl.textContent = t('chartUnitHeader', { unit });
+      entry.countEl.textContent = groupSeries.length === 1
+        ? t('chartUnitItemsOne')
+        : t('chartUnitItemsMany', { count: groupSeries.length });
+      entry.svgBtn.textContent = t('exportSvgBtn');
+      entry.pngBtn.textContent = t('exportPngBtn');
+      entry.boxEl.setAttribute('aria-label', t('chartUnitHeader', { unit }));
 
-    const option = buildTrendEChartsOption(periods, series);
-    state.lastEChartsOption = option;
-    state.echartsInstance.setOption(option, true);
-    state.echartsInstance.resize();
+      const option = buildTrendEChartsOption(periods, groupSeries);
+      entry.option = option;
+      entry.instance.setOption(option, true);
+      entry.instance.resize();
+    });
   }
 
-  function exportTrendChartPng() {
-    if (!state.echartsInstance || !state.trendPeriodsLoaded.length || !state.selectedItemKeys.size) return;
+  function exportTrendChartPng(unit) {
+    const entry = state.chartEntries.get(unit);
+    if (!entry?.instance || !state.trendPeriodsLoaded.length || !state.selectedItemKeys.size) return;
     const bgHex = isDarkTheme() ? '#0f172a' : '#ffffff';
-    const dataUrl = state.echartsInstance.getDataURL({
+    const dataUrl = entry.instance.getDataURL({
       type: 'png',
       pixelRatio: 2,
       backgroundColor: bgHex
     });
     const a = document.createElement('a');
     a.href = dataUrl;
-    a.download = `trustee_billing_chart_${state.selectedTrustorId}.png`;
+    a.download = `clients_billing_chart_${safeFileSlug(state.selectedTrustorId)}_${safeFileSlug(unit)}.png`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
   }
 
-  function exportTrendChartSvg() {
-    if (!window.echarts || !state.lastEChartsOption || !state.trendPeriodsLoaded.length || !state.selectedItemKeys.size) return;
-    const container = $('trendChartContainer');
+  function exportTrendChartSvg(unit) {
+    const entry = state.chartEntries.get(unit);
+    if (!window.echarts || !entry?.option || !state.trendPeriodsLoaded.length || !state.selectedItemKeys.size) return;
+    const container = entry.boxEl;
     const width = Math.max(container.clientWidth || 920, 640);
-    const height = Math.max(container.clientHeight || 410, 340);
+    const height = Math.max(container.clientHeight || 390, 340);
     const bgHex = isDarkTheme() ? '#0f172a' : '#ffffff';
 
     const tempDiv = document.createElement('div');
@@ -2046,7 +2128,7 @@
     try {
       const targetTheme = isDarkTheme() ? 'dark' : null;
       const svgChart = window.echarts.init(tempDiv, targetTheme, { renderer: 'svg', width, height });
-      const exportOpt = Object.assign({}, state.lastEChartsOption, {
+      const exportOpt = Object.assign({}, entry.option, {
         animation: false,
         backgroundColor: bgHex
       });
@@ -2056,7 +2138,7 @@
 
       const a = document.createElement('a');
       a.href = svgDataUrl;
-      a.download = `trustee_billing_chart_${state.selectedTrustorId}.svg`;
+      a.download = `clients_billing_chart_${safeFileSlug(state.selectedTrustorId)}_${safeFileSlug(unit)}.svg`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -2293,14 +2375,24 @@
     let trendSectionHtml = '';
     if (state.trendPeriodsLoaded.length > 0 && state.selectedItemKeys.size > 0) {
       const { periods, series } = buildTrendSeries();
-      const chartResult = renderClientPrintChartDataUrl(periods, series);
-      const metricLabel = chartResult && chartResult.safeMetric === 'overage_qty'
+      const unitGroups = groupTrendSeriesByUnit(series);
+      const currentMetric = $('trendMetricSelect').value;
+      const safeMetric = currentMetric === 'overage_cost' ? 'usage_prepay' : currentMetric;
+      const metricLabel = safeMetric === 'overage_qty'
         ? t('metricOverageQty')
         : ($('trendScaleSelect').value === 'base100' ? t('printMetricBase100') : t('printMetricUsagePrepay'));
 
-      const chartHtml = chartResult?.dataUrl
-        ? `<div class="pr-chart-box"><img class="pr-chart-img" id="prChartImg" src="${chartResult.dataUrl}" alt="${escapeHtml(t('printTrendTitle'))}" /><div class="pr-note">${escapeHtml(t('printChartMetricNote', { metric: metricLabel }))}</div></div>`
-        : '';
+      const chartsHtml = unitGroups.map(({ unit, series: groupSeries }) => {
+        const chartResult = renderClientPrintChartDataUrl(periods, groupSeries);
+        if (!chartResult?.dataUrl) return '';
+        return `
+          <div class="pr-chart-box">
+            ${unitGroups.length > 1 ? `<div class="pr-chart-title">${escapeHtml(t('printChartUnitTitle', { unit }))}</div>` : ''}
+            <img class="pr-chart-img" src="${chartResult.dataUrl}" alt="${escapeHtml(t('printChartUnitTitle', { unit }))}" />
+            <div class="pr-note">${escapeHtml(t('printChartMetricNote', { metric: metricLabel }))}</div>
+          </div>
+        `;
+      }).join('');
 
       const pHeaders = periods.map((p) => `<th class="num">${escapeHtml(p.label)}</th>`).join('');
       const matrixRows = series.map((s) => {
@@ -2331,7 +2423,7 @@
       trendSectionHtml = `
         <div class="pr-section">
           <div class="pr-section-title">${escapeHtml(t('printTrendTitle'))}</div>
-          ${chartHtml}
+          ${chartsHtml}
           <table class="pr-table">
             <thead>
               <tr>
@@ -2421,13 +2513,13 @@
       </div>
     `;
 
-    // Attendi il caricamento del grafico PNG prima di avviare la finestra di stampa
-    const chartImg = reportEl.querySelector('#prChartImg');
-    if (chartImg && !chartImg.complete) {
-      await new Promise((resolve) => {
-        chartImg.onload = resolve;
-        chartImg.onerror = resolve;
-      });
+    // Attendi il caricamento dei grafici PNG prima di avviare la finestra di stampa
+    const chartImgs = Array.from(reportEl.querySelectorAll('.pr-chart-img')).filter((img) => !img.complete);
+    if (chartImgs.length > 0) {
+      await Promise.all(chartImgs.map((img) => new Promise((resolve) => {
+        img.onload = resolve;
+        img.onerror = resolve;
+      })));
     }
     window.print();
   }
@@ -2782,20 +2874,9 @@
 
     $('selectAllVisibleCheck').addEventListener('change', (e) => {
       const checked = e.target.checked;
-      let activeUnit = getActiveSelectionUnit();
-      if (!activeUnit && checked && state.filteredUsages.length > 0) {
-        activeUnit = getItemUnitLabel(state.filteredUsages[0]);
-      }
-
-      let skipped = 0;
       state.filteredUsages.forEach((item) => {
         const key = getUsageItemKey(item);
         if (!key) return;
-        const unit = getItemUnitLabel(item);
-        if (activeUnit && unit !== activeUnit) {
-          if (checked) skipped += 1;
-          return;
-        }
         if (checked) {
           state.selectedItemKeys.add(key);
           state.selectedItemsMeta.set(key, {
@@ -2811,9 +2892,6 @@
         }
       });
 
-      if (checked && skipped > 0) {
-        showAlert(t('alertSelectAllPartial', { active: activeUnit, skipped }), 'info');
-      }
       updateSelectedItemsUI();
       renderUsageTable(state.filteredUsages);
     });
@@ -2845,10 +2923,10 @@
     $('trendScaleSelect').addEventListener('change', renderTrendVisuals);
     $('showPrepayInChartCheck').addEventListener('change', renderTrendVisuals);
     $('showOverageAreaCheck').addEventListener('change', renderTrendVisuals);
-    $('exportChartSvgBtn').addEventListener('click', exportTrendChartSvg);
-    $('exportChartPngBtn').addEventListener('click', exportTrendChartPng);
     window.addEventListener('resize', () => {
-      if (state.echartsInstance) state.echartsInstance.resize();
+      state.chartEntries.forEach((entry) => {
+        entry.instance?.resize();
+      });
     });
 
     $('filterTextInput').addEventListener('input', applyUsageFiltersAndRender);

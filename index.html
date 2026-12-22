@@ -16,13 +16,13 @@
       } catch (e) {}
     })();
   </script>
-  <link type="text/css" rel="stylesheet" href="./shared/gc-theme.css?v=20261222-10" />
-  <link type="text/css" rel="stylesheet" href="./style.css?v=20261222-10" />
-  <script src="./shared/gc-auth.js?v=20261222-10"></script>
+  <link type="text/css" rel="stylesheet" href="./shared/gc-theme.css?v=20261222-11" />
+  <link type="text/css" rel="stylesheet" href="./style.css?v=20261222-11" />
+  <script src="./shared/gc-auth.js?v=20261222-11"></script>
   <script src="./vendor/echarts.min.js?v=5.6.0"></script>
   <script src="./vendor/xlsx.full.min.js?v=0.20.3"></script>
-  <script src="./i18n.js?v=20261222-10"></script>
-  <script src="./billing-adapter.js?v=20261222-10"></script>
+  <script src="./i18n.js?v=20261222-11"></script>
+  <script src="./billing-adapter.js?v=20261222-11"></script>
 </head>
 <body>
   <!-- Header / Topbar (coerente con Genesys Cloud Demo Suite) -->
@@ -429,7 +429,7 @@
           <div class="selection-bar-info">
             <strong id="selectedItemsCount">0 item selezionati</strong>
             <span id="selectedUnitBadge" class="unit-chip hidden"></span>
-            <span class="helper-text" id="selectionRuleHint" data-i18n="selectionRuleHint">Seleziona item omogenei (stessa unità) per confrontarne l'andamento nel tempo</span>
+            <span class="helper-text" id="selectionRuleHint" data-i18n="selectionRuleHint">Seleziona uno o più item: verrà generato un grafico separato per ogni unità di misura</span>
           </div>
           <div class="selection-bar-actions">
             <button type="button" id="saveItemPresetBtn" class="gc-btn gc-btn-secondary btn-xs" data-i18n="savePresetBtn" disabled>Salva preferiti</button>
@@ -449,7 +449,7 @@
             <thead>
               <tr>
                 <th class="check-col">
-                  <input type="checkbox" id="selectAllVisibleCheck" data-i18n-title="selectAllTitle" data-i18n-aria-label="selectAllTitle" title="Seleziona / deseleziona voci visibili compatibili" aria-label="Seleziona voci visibili compatibili" />
+                  <input type="checkbox" id="selectAllVisibleCheck" data-i18n-title="selectAllTitle" data-i18n-aria-label="selectAllTitle" title="Seleziona / deseleziona voci visibili" aria-label="Seleziona voci visibili" />
                 </th>
                 <th class="sortable" data-sort="name" data-i18n="colProduct">Prodotto / Nome</th>
                 <th class="sortable" data-sort="partNumber" data-i18n="colPartNumber">Part Number</th>
@@ -556,14 +556,8 @@
                 <span data-i18n="toggleOverageArea">Area Overage</span>
               </label>
             </div>
-            <div class="trend-chart-export-btns">
-              <button type="button" id="exportChartSvgBtn" class="gc-btn gc-btn-secondary btn-xs" data-i18n="exportSvgBtn">Scarica SVG</button>
-              <button type="button" id="exportChartPngBtn" class="gc-btn gc-btn-secondary btn-xs" data-i18n="exportPngBtn">Scarica PNG</button>
-            </div>
           </div>
-          <div id="trendChartWrap" class="trend-chart-wrap">
-            <div id="trendChartContainer" class="trend-echarts-box" role="img" data-i18n-aria-label="chartTitle" aria-label="Andamento Grafico nel Tempo"></div>
-          </div>
+          <div id="trendChartsGrid" class="trend-charts-grid"></div>
           <div id="trendChartHint" class="helper-text" style="margin-top: 6px;"></div>
         </div>
 
@@ -604,6 +598,6 @@
   <!-- Contenitore dedicato alla stampa PDF per il Cliente (esclude costi al partner) -->
   <section id="printReport" class="print-report" aria-hidden="true"></section>
 
-  <script src="./app.js?v=20261222-10"></script>
+  <script src="./app.js?v=20261222-11"></script>
 </body>
 </html>
