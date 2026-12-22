@@ -22,6 +22,7 @@
 
   const RECENT_TRUSTORS_KEY = 'gc_trusteebilling_recent_trustors_v1';
   const ITEM_PRESETS_KEY = 'gc_trusteebilling_item_presets_v1';
+  const CLIENT_GROUPS_KEY = 'gc_trusteebilling_client_groups_v1';
   const THEME_STORAGE_KEY = 'gc_trusteebilling_theme_v1';
 
   const TREND_COLORS = [
@@ -345,6 +346,7 @@
     updateStepper(1);
     renderRecentTrustors();
     renderSavedItemPresets();
+    renderSavedClientGroups();
 
     try {
       const { me, org } = await billingAdapter.getCurrentContext();
@@ -453,6 +455,7 @@
 
     renderRecentTrustors();
     renderSavedItemPresets();
+    renderSavedClientGroups();
     renderTrendPeriodCheckboxes(true);
 
     if (state.overview) {
@@ -481,6 +484,7 @@
     renderMultiPeriodCheckboxes(true);
     updateMultiSelectedClientsCount();
     renderMultiClientChecklist();
+    renderSavedClientGroups();
     if (state.multiClientResults.length > 0) {
       state.multiPeriodsLoaded.forEach((p) => {
         p.label = buildShortPeriodLabel(p.index, p.startRaw, p.endRaw);
@@ -2883,6 +2887,12 @@
   const CX_INCLUDE_RE = /\b(?:genesys\s+cloud(?:\s+cx)?|purecloud)\s*[1234]\b/i;
   const CX_EXCLUDE_RE = /\b(?:add-?on|wem|outbound|workforce|quality|speech|bot|recording|storage|minutes?|tokens?|ai\s+experience|copilot)\b/i;
   const NON_SEAT_UNIT_RE = /\b(?:minute|second|hour|byte|kb|mb|gb|tb|kilobyte|megabyte|gigabyte|terabyte|token|message|interaction|call|session)\b/i;
+  const VOICE_UNIT_RE = /\b(?:minute|second|hour)\b/i;
+  const VOICE_NAME_RE = /\b(?:voice|minutes?|sip|trunk|did|toll[- ]?free|telco|byoc|pstn)\b/i;
+  const AI_BOT_RE = /\b(?:ai|bot|copilot|virtual\s+agent|predictive|agent\s+assist|nlu|dialog|knowledge|summar(?:y|ization)|tokens?|llm|gen\s*ai)\b/i;
+  const WEM_QUALITY_RE = /\b(?:wem|wfm|workforce|quality|qm|speech|text\s+analytics|gamification|coaching|scheduling|forecasting)\b/i;
+  const STORAGE_UNIT_RE = /\b(?:byte|kb|mb|gb|tb|kilobyte|megabyte|gigabyte|terabyte)\b/i;
+  const STORAGE_NAME_RE = /\b(?:storage|recording|archive|archiving|retention|media\s+tier)\b/i;
 
   const PORTFOLIO_FAMILIES = {
     cx_licenses: {
@@ -2895,6 +2905,35 @@
         return true;
       }
     },
+    voice_minutes: {
+      match(item) {
+        const name = String(item?.name || '').trim();
+        const grp = String(item?.grouping || '').trim();
+        const unit = String(item?.unitOfMeasureType || '').trim();
+        if (CX_INCLUDE_RE.test(name) && !CX_EXCLUDE_RE.test(name) && !VOICE_UNIT_RE.test(unit)) return false;
+        return VOICE_UNIT_RE.test(unit) || VOICE_NAME_RE.test(`${name} ${grp}`);
+      }
+    },
+    ai_bot: {
+      match(item) {
+        const hay = `${item?.name || ''} ${item?.grouping || ''} ${item?.partNumber || ''}`;
+        return AI_BOT_RE.test(hay);
+      }
+    },
+    wem_quality: {
+      match(item) {
+        const hay = `${item?.name || ''} ${item?.grouping || ''}`;
+        return WEM_QUALITY_RE.test(hay);
+      }
+    },
+    storage_recording: {
+      match(item) {
+        const name = String(item?.name || '').trim();
+        const grp = String(item?.grouping || '').trim();
+        const unit = String(item?.unitOfMeasureType || '').trim();
+        return STORAGE_UNIT_RE.test(unit) || STORAGE_NAME_RE.test(`${name} ${grp}`);
+      }
+    },
     custom: {
       match(item, customQuery) {
         const q = String(customQuery || '').trim().toLowerCase();
@@ -2904,6 +2943,14 @@
       }
     }
   };
+
+  function extractFamilyItemTag(familyKey, seriesList) {
+    if (familyKey === 'cx_licenses') return extractCxLicenseTag(seriesList);
+    if (!seriesList || seriesList.length === 0) return t('multiNoMatchBadge');
+    const names = seriesList.map((s) => s.meta.name);
+    const preview = names.slice(0, 2).join(' + ');
+    return names.length > 2 ? `${preview} (+${names.length - 2})` : preview;
+  }
 
   function extractCxLicenseTag(seriesList) {
     if (!seriesList || seriesList.length === 0) return t('multiNoMatchBadge');
@@ -2946,11 +2993,83 @@
 
   function updateMultiSelectedClientsCount() {
     const el = $('multiSelectedClientsCount');
-    if (!el) return;
     const count = state.multiSelectedClientIds.size;
-    el.textContent = count === 1
-      ? t('multiClientsSelectedOne')
-      : t('multiClientsSelectedMany', { count });
+    if (el) {
+      el.textContent = count === 1
+        ? t('multiClientsSelectedOne')
+        : t('multiClientsSelectedMany', { count });
+    }
+    if ($('multiSaveGroupBtn')) {
+      $('multiSaveGroupBtn').disabled = count === 0;
+    }
+  }
+
+  function saveCurrentClientGroup() {
+    if (state.multiSelectedClientIds.size === 0) return;
+    const ids = Array.from(state.multiSelectedClientIds);
+    const clientLookup = new Map(state.trustors.map((c) => [c.id, c.name]));
+    const defaultName = ids.slice(0, 2).map((id) => clientLookup.get(id) || id).join(' + ');
+    const name = window.prompt(t('multiPromptGroupName'), defaultName);
+    if (!name || !name.trim()) return;
+
+    const groups = loadLocalJson(CLIENT_GROUPS_KEY, []);
+    const next = Array.isArray(groups) ? groups : [];
+    next.unshift({
+      id: `${Date.now()}`,
+      name: name.trim(),
+      clientIds: ids
+    });
+    saveLocalJson(CLIENT_GROUPS_KEY, next.slice(0, 12));
+    renderSavedClientGroups();
+    showAlert(t('multiAlertGroupSaved', { name: name.trim(), count: ids.length }), 'success');
+  }
+
+  function applySavedClientGroup(group) {
+    if (!group || !Array.isArray(group.clientIds) || group.clientIds.length === 0) return;
+    const available = new Set(state.trustors.map((c) => c.id));
+    state.multiSelectedClientIds.clear();
+    group.clientIds.forEach((id) => {
+      if (available.size === 0 || available.has(id)) {
+        state.multiSelectedClientIds.add(id);
+      }
+    });
+    renderMultiClientChecklist();
+  }
+
+  function renderSavedClientGroups() {
+    const wrap = $('multiSavedGroupsWrap');
+    const listEl = $('multiSavedGroupsList');
+    if (!wrap || !listEl) return;
+
+    const groups = loadLocalJson(CLIENT_GROUPS_KEY, []);
+    if (!Array.isArray(groups) || groups.length === 0) {
+      wrap.classList.add('hidden');
+      listEl.innerHTML = '';
+      return;
+    }
+
+    wrap.classList.remove('hidden');
+    listEl.innerHTML = '';
+    groups.forEach((group) => {
+      const chip = document.createElement('span');
+      chip.className = 'recent-chip';
+      chip.title = t('multiGroupClientsTitle', { count: group.clientIds?.length || 0 });
+      chip.innerHTML = `
+        <span>${escapeHtml(group.name)} (${group.clientIds?.length || 0})</span>
+        <button type="button" class="recent-chip-del" title="${escapeHtml(t('multiDeleteGroupTitle'))}" aria-label="${escapeHtml(t('multiDeleteGroupTitle'))}">&times;</button>
+      `;
+      chip.addEventListener('click', (e) => {
+        if (e.target.classList.contains('recent-chip-del')) return;
+        applySavedClientGroup(group);
+      });
+      chip.querySelector('.recent-chip-del').addEventListener('click', (e) => {
+        e.stopPropagation();
+        const next = loadLocalJson(CLIENT_GROUPS_KEY, []).filter((g) => g.id !== group.id);
+        saveLocalJson(CLIENT_GROUPS_KEY, next);
+        renderSavedClientGroups();
+      });
+      listEl.appendChild(chip);
+    });
   }
 
   function renderMultiClientChecklist() {
@@ -3140,9 +3259,7 @@
     return {
       clientId: client.id,
       clientName: client.name,
-      licenseTag: familyKey === 'cx_licenses'
-        ? extractCxLicenseTag(series)
-        : (series.map((s) => s.meta.name).slice(0, 2).join(' + ') || t('multiNoMatchBadge')),
+      licenseTag: extractFamilyItemTag(familyKey, series),
       series,
       latestUsage: hasLatest ? latestUsage : null,
       latestPrepay: hasLatest ? latestPrepay : null,
@@ -3650,10 +3767,11 @@
       return;
     }
 
-    const familyKey = $('multiFamilySelect').value;
-    const familyLabel = familyKey === 'cx_licenses'
-      ? t('multiFamilyCx')
-      : ($('multiCustomQueryInput').value.trim() || t('multiFamilyCustom'));
+    const familySel = $('multiFamilySelect');
+    const familyKey = familySel.value;
+    const familyLabel = familyKey === 'custom'
+      ? ($('multiCustomQueryInput').value.trim() || t('multiFamilyCustom'))
+      : (familySel.options[familySel.selectedIndex]?.textContent || t('multiFamilyCx'));
     const generatedAt = new Date().toLocaleString(i18n.getLocale(), {
       year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
     });
@@ -3971,6 +4089,7 @@
       }
       renderMultiClientChecklist();
     });
+    $('multiSaveGroupBtn').addEventListener('click', saveCurrentClientGroup);
     $('multiFamilySelect').addEventListener('change', () => {
       const isCustom = $('multiFamilySelect').value === 'custom';
       $('multiCustomQueryInput').classList.toggle('hidden', !isCustom);
